@@ -1,9 +1,24 @@
+/*
+ * Copyright (c) 2026 Huawei Device Co., Ltd.
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 #include "ffmpeg_demuxer.h"
 
 #include <algorithm>
 #include <cerrno>
 #include <climits>
 #include <cstdarg>
+#include <cstring>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <utility>
@@ -133,7 +148,7 @@ int64_t EstimateAmrDurationByFile(const std::string &path)
     return frames * 20000;
 }
 
-int64_t TimeFormFfmpeg(int64_t timestamp, AVRational timeBase)
+int64_t TimeFromFfmpeg(int64_t timestamp, AVRational timeBase)
 {
     if (timestamp == AV_NOPTS_VALUE || timeBase.den == 0) {
         return 0;
@@ -272,7 +287,7 @@ bool FillFlacStreamInfo(const AVCodecParameters *par,
 }
 
 namespace OHOS {
-namespace Meida {
+namespace Media {
 namespace FfmpegAdapter {
 FFmpegDemuxer::FFmpegDemuxer(std::string formatName) : formatName_(std::move(formatName)) {}
 
@@ -305,19 +320,19 @@ DemuxerStatus FFmpegDemuxer::Init()
         return DemuxerStatus::ERROR_UNSUPPORTED_FORMAT;
     }
     const char *formatName = nullptr;
-    if (!formateName_.empty()) {
-        formateName = formateName_.c_str();
+    if (!formatName_.empty()) {
+        formatName = formatName_.c_str();
     } else if (!inputPath_.empty()) {
-        formateName = GuessFormatByExtension(inputPath_);
+        formatName = GuessFormatByExtension(inputPath_);
     }
 
-    if (formateName == nullptr) {
+    if (formatName == nullptr) {
         return DemuxerStatus::STATUS_OK;
     }
 
     auto inputFormat = const_cast<AVInputFormat *>(av_find_input_format(formatName));
     if (inputFormat == nullptr) {
-        DEMUX_LOGE("unsupported input format '%s'", formateName);
+        DEMUX_LOGE("unsupported input format '%s'", formatName);
         return DemuxerStatus::ERROR_UNSUPPORTED_FORMAT; 
     }
     inputFormat_ = std::shared_ptr<AVInputFormat>(inputFormat, [](AVInputFormat *) {});
@@ -335,7 +350,7 @@ AVIOContext *FFmpegDemuxer::AllocAvIoCtx()
         seekable = source_.seek != nullptr;
     } else if (!inputPath_.empty()) {
         ioContext_.fp = fopen(inputPath_.c_str(), "rb");
-        if (ioContext_.fp = nullptr) {
+        if (ioContext_.fp == nullptr) {
             DEMUX_LOGE("fopen '%s' failed, errno = %d", inputPath_.c_str(), errno);
             return nullptr;
         }
@@ -396,6 +411,7 @@ DemuxerStatus FFmpegDemuxer::Prepare()
 
     const bool useCustomIo = (source_.read != nullptr);
     AVIOContext *avioContext = nullptr;
+    const char *inputName = nullptr;
     if (useCustomIo) {
         avioContext = AllocAvIoCtx();
         if (avioContext == nullptr) {
@@ -432,7 +448,7 @@ DemuxerStatus FFmpegDemuxer::Prepare()
         return status;
     }
 
-    formatContext = std::shared_ptr<AVFormatContext>(formatContext, [useCustomIo](AVFormatContext *ptr) {
+    formatContext_ = std::shared_ptr<AVFormatContext>(formatContext, [useCustomIo](AVFormatContext *ptr) {
         if (ptr == nullptr) {
             return;
         }
@@ -485,7 +501,7 @@ bool FFmpegDemuxer::ParseFormatInfo(AVFormatContext *formatContext)
         DEMUX_LOGE("avformat_find_stream_info failed: %d", ret);
         return false;
     }
-    mediaInfo_ = DemuxerMediaInfo {};
+    mediaInfo_ = DemuxMediaInfo {};
     if (formatContext->iformat != nullptr) {
         mediaInfo_.formatName =
             formatContext->iformat->name != nullptr ? formatContext->iformat->name : "";
@@ -537,21 +553,20 @@ void FFmpegDemuxer::ParseAudioStreamInfo(AVStream *avStream, AVCodecParameters *
     stream.channels = par->ch_layout.nb_channels;
     stream.sampleFormat = par->format;
     stream.channelLayout = par->ch_layout.u.mask;
-    AVRational frameRate = avStream->avg_frame_rate;
     ParseAdtsFallbackInfo(par, stream);
     if ((stream.sampleRate <= 0 || stream.channels <= 0) && FillFlacStreamInfo(par, stream)) {
-        DEMUX_LOGI("[MDK-0611] flac streaminfo fallback sampleRate=%d channels=%d",
-                   stream.sampleRate, stream.channels)
+        DEMUX_LOGI("[MDK-0612] flac streaminfo fallback sampleRate=%d channels=%d",
+                   stream.sampleRate, stream.channels);
     }
 }
 
 bool FFmpegDemuxer::ParseStreamInfo(AVFormatContext *formatContext, unsigned int index,
                                     StreamInfo &stream)
 {
-    if (formatContex->streams[index] == nullptr || formatContex->streams[index]->codecpar == nullptr) {
+    if (formatContext->streams[index] == nullptr || formatContext->streams[index]->codecpar == nullptr) {
         return false;
     }
-    AVStream *avStream = formatContex->streams[index];
+    AVStream *avStream = formatContext->streams[index];
     AVCodecParameters *par = avStream->codecpar;
     stream.index = static_cast<int32_t>(index);
     stream.type = ToMediaType(par->codec_type);
@@ -564,13 +579,13 @@ bool FFmpegDemuxer::ParseStreamInfo(AVFormatContext *formatContext, unsigned int
     } else if (par->codec_type == AVMEDIA_TYPE_AUDIO) {
         ParseAudioStreamInfo(avStream, par, stream);
     }
-    stream.durationUs = TimeFormFfmpeg(avStream->duration, avStream->time_base);
+    stream.durationUs = TimeFromFfmpeg(avStream->duration, avStream->time_base);
     stream.timeBaseNum = avStream->time_base.num;
     stream.timeBaseDen = avStream->time_base.den;
     if (par->extradata != nullptr && par->extradata_size > 0) {
         stream.extradata.assign(par->extradata, par->extradata + par->extradata_size);
     } else if (par->extradata_size < 0) {
-        DEMUX_LOGE("parse: stream %u invaild extradata_size=%d", index, par->extradata_size);
+        DEMUX_LOGE("parse: stream %u invalid extradata_size=%d", index, par->extradata_size);
     }
     return true;
 }
@@ -588,10 +603,10 @@ bool FFmpegDemuxer::ParseStreams(AVFormatContext *formatContext)
         }
         StreamInfo stream;
         if (!ParseStreamInfo(formatContext, i, stream)) {
-            DEMUX_LOGE("parse: invaild stream at index %u", i);
+            DEMUX_LOGE("parse: invalid stream at index %u", i);
             return false;
         }
-        mediaInfo_streams.push_back(std::move(stream));
+        mediaInfo_.streams.push_back(std::move(stream));
     }
     return true;
 }
@@ -611,14 +626,14 @@ void FFmpegDemuxer::FinalizeMediaInfo(AVFormatContext *formatContext)
     if (mediaInfo_.durationUs <= 0) {
         mediaInfo_.durationUs = maxStreamDurationUs;
     }
-    if (mediaInfo_.durationUs <= 0 && std::strstr(mediaInfo_.formateName.c_str(), "amr") != nullptr) {
+    if (mediaInfo_.durationUs <= 0 && std::strstr(mediaInfo_.formatName.c_str(), "amr") != nullptr) {
         int64_t estimatedUs = EstimateAmrDurationByFile(inputPath_);
         if (estimatedUs <= 0) {
             estimatedUs = EstimateAmrDurationUs(formatContext);
         }
         mediaInfo_.durationUs = estimatedUs;
         DEMUX_LOGI("[MDK-060f] amr duration estimated by frame count, durUs=%lld",
-                    static_cast<long long>(mediaInfo_durationUs));
+                    static_cast<long long>(mediaInfo_.durationUs));
     }
     if (mediaInfo_.bitRate > 0) {
         return;
@@ -632,7 +647,7 @@ void FFmpegDemuxer::FinalizeMediaInfo(AVFormatContext *formatContext)
     }
     int64_t fileSize = avio_size(formatContext->pb);
     if (fileSize > 0) {
-        mediaInfo_.bitRate = fileSize * 8 * AV_TIME_BASE / mediaInfo_.durationU;
+        mediaInfo_.bitRate = fileSize * 8 * AV_TIME_BASE / mediaInfo_.durationUs;
     }
 }
 
@@ -647,7 +662,7 @@ DemuxerStatus FFmpegDemuxer::GetMediaInfo(DemuxMediaInfo &mediaInfo)
 
 size_t FFmpegDemuxer::GetTrackCount()
 {
-    return mediaInfo_.stream.size();
+    return mediaInfo_.streams.size();
 }
 
 DemuxerStatus FFmpegDemuxer::SelectTrack(int32_t trackId)
@@ -693,10 +708,10 @@ DemuxerStatus FFmpegDemuxer::ReadFrame(FrameInfo &frame)
     
     if (ret < 0) {
         av_packet_free(&packet);
-        return ret = AVERROR_EOF ? DemuxerStatus::END_OF_STREAM : DemuxerStatus::ERROR_IO;
+        return ret == AVERROR_EOF ? DemuxerStatus::END_OF_STREAM : DemuxerStatus::ERROR_IO;
     }
 
-    AVStream *avStream = formatContext_streams[packet->stream_index];
+    AVStream *avStream = formatContext_->streams[packet->stream_index];
     frame = FrameInfo {};
     frame.trackId = static_cast<uint32_t>(packet->stream_index);
     frame.type = ToMediaType(avStream->codecpar->codec_type);
@@ -707,10 +722,10 @@ DemuxerStatus FFmpegDemuxer::ReadFrame(FrameInfo &frame)
             return DemuxerStatus::ERROR_NO_MEMORY;
         }
     }
-    frame.ptsUs = TimeFormFfmpeg(packet->pts, avStream->time_base);
-    frame.dtsUs = TimeFormFfmpeg(packet->dts, avStream->time_base);
-    frame.durationUs = TimeFormFfmpeg(packet->duration, avStream->time_base);
-    frame.positon = packet->pos;
+    frame.ptsUs = TimeFromFfmpeg(packet->pts, avStream->time_base);
+    frame.dtsUs = TimeFromFfmpeg(packet->dts, avStream->time_base);
+    frame.durationUs = TimeFromFfmpeg(packet->duration, avStream->time_base);
+    frame.position = packet->pos;
     frame.keyFrame = (packet->flags & AV_PKT_FLAG_KEY) != 0;
     av_packet_free(&packet);
     return DemuxerStatus::STATUS_OK;
@@ -720,7 +735,7 @@ DemuxerStatus FFmpegDemuxer::SeekTo(int32_t trackId, int64_t seekTimeUs, DemuxSe
                                     int64_t &realSeekTimeUs)
 {
     if (formatContext_ == nullptr) {
-        return DemuxerStatus::ERROR_WRONG_STATE；
+        return DemuxerStatus::ERROR_WRONG_STATE;
     }
     if (trackId == -1) {
         trackId = av_find_default_stream_index(formatContext_.get());
@@ -730,14 +745,14 @@ DemuxerStatus FFmpegDemuxer::SeekTo(int32_t trackId, int64_t seekTimeUs, DemuxSe
     }
 
     AVStream *avStream = formatContext_->streams[trackId];
-    int64_t ffTime = TimeFormFfmpeg(seekTimeUs, avStream->time_base);
+    int64_t ffTime = TimeToFfmpeg(seekTimeUs, avStream->time_base);
     int flags = SeekFlags(mode);
     int ret = av_seek_frame(formatContext_.get(), trackId, ffTime, flags);
     if (ret < 0) {
         DEMUX_LOGE("av_seek_frame failed: %d", ret);
         return DemuxerStatus::ERROR_IO;
     }
-    realSeekTimeUs = TimeFormFfmpeg(ffTime, avStream->time_base);
+    realSeekTimeUs = TimeFromFfmpeg(ffTime, avStream->time_base);
     return DemuxerStatus::STATUS_OK;
 }
 
@@ -780,7 +795,7 @@ int FFmpegDemuxer::IoRead(void *opaque, uint8_t *buf, int bufSize)
     }
 
     if (readSize <= 0) {
-        return readSize == 0 ? AVEEROR_EOF : readSize;
+        return readSize == 0 ? AVERROR_EOF : readSize;
     }
     ioCtx->offset += readSize;
     return readSize;
@@ -827,7 +842,7 @@ int64_t FFmpegDemuxer::SeekSourceFile(const IOContext &ioCtx, int64_t offset, in
     } else if (whence != SEEK_SET) {
         return AVERROR(EINVAL);
     }
-    if ((offset > 0 && base > INT64_MAX - offset) || (offset < 0 && base < INT64MIN - offset)) {
+    if ((offset > 0 && base > INT64_MAX - offset) || (offset < 0 && base < INT64_MIN - offset)) {
         return AVERROR(EOVERFLOW);
     }
     int64_t target = base + offset;
