@@ -34,22 +34,22 @@ namespace Media {
 
 // SR20260920846006 3.3 data classes shared by Demuxer / Decoder / Sink / AVExtractor.
 
-emun class ContainerFormat : int32_t {
+enum class ContainerFormat : int32_t {
     UNKNOWN = 0,
     MP4 = 1,
 };
 
 // 缩略图解码流水线使用编码类型（区分 H.264 等）。
-emun class DemuxerCodetype : int32_t {
+enum class DemuxerCodetype : int32_t {
     UNKNOWN = 0,
-    H254 = 1,
+    H264 = 1,
     AAC = 2,
 };
 
 // 缩略图流水线内部的解复用轨道信息 （含解码器所需的 extradata 等
 // 内部字段）；对外 MediaInfo 以 media_info.h 为准。
-struct DemuxerTrackInfo {
-    DemuxerCodetype codec = DemuxerCodetype::UNKNOWN;
+struct DemuxTrackInfo {
+    DemuxCodetype codec = DemuxCodetype::UNKNOWN;
     std::string codecName;
     int32_t width = 0;
     int32_t height = 0;
@@ -62,13 +62,13 @@ struct DemuxerTrackInfo {
 };
 
 // 缩略图流水线内部的解复用媒体信息。
-struct DemuxerMediaInfo {
+struct DemuxMediaInfo {
     ContainerFormat codec = ContainerFormat::UNKNOWN;
     std::string formatName;
     int64_t durationMs = 0;
     int64_t bitRate = 0;
-    DemuxerTrackInfo videoTrack;
-    DemuxerTrackInfo audioTrack;
+    DemuxTrackInfo videoTrack;
+    DemuxTrackInfo audioTrack;
     bool hasVideo = false;
     bool hasAudio = false;
 };
@@ -77,15 +77,15 @@ struct Sample {
     // hardware limit (see chunked_buffer.h).
     ChunkedBuffer data;
     int64_t ptsUs = 0;
-    int64_t dstUs = 0;
+    int64_t dtsUs = 0;
     int32_t size = 0;
     bool isKeyFrame = false;
 };
 
-emun class YuvFormat : int32_t {
+enum class YuvFormat : int32_t {
     UNKNOWN = 0,
     YUV420SP_NV12 = 1,  // HAL default VDEC_BUFFER_FORMAT_YUV420SP
-    YUV420SP = 2,
+    YUV420P = 2,
 };
 
 // Zero-copy decoded-frame view. The backing memory (HAL frame buffer) is
