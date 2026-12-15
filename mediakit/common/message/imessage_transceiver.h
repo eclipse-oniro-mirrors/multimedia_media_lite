@@ -23,8 +23,7 @@ namespace Media {
 
 // Unified communication interface (design 2.5)
 // Upper-layer Client/Service code only depends on these two interface
-// Concrete implementation is selected at complie time via media_lite_signle_process.
-
+// Concrete implementation is selected at compile time via media_lite_signle_process.
 class IMessageSender {
 public:
     virtual ~IMessageSender() = default;
@@ -35,7 +34,7 @@ public:
 class IMessageReceiver {
 public:
     virtual ~IMessageReceiver() = default;
-    // Called by the messenger when a message arrivers on this side.
+    // Called by the messenger when a message arrives on this side.
     virtual void OnReceive(const MessageParcel& msg) = 0;
 };
 
