@@ -72,15 +72,15 @@ bool MediaSlim_FormatSetRectSize(MediaSlim_Format *format, const char *key, uint
 /*============================================================================== */
 
 /** @brief 读取 int32 字段。*/
-bool MediaSlim_FormatGetInt32(const MediaSlim_Format *format, const char *key, int32_t value);
+bool MediaSlim_FormatGetInt32(const MediaSlim_Format *format, const char *key, int32_t *value);
 /** @brief 读取 int64 字段。*/
-bool MediaSlim_FormatGetInt64(const MediaSlim_Format *format, const char *key, int64_t value);
+bool MediaSlim_FormatGetInt64(const MediaSlim_Format *format, const char *key, int64_t *value);
 /** @brief 读取 double 字段。*/
-bool MediaSlim_FormatGetDouble(const MediaSlim_Format *format, const char *key, double value);
+bool MediaSlim_FormatGetDouble(const MediaSlim_Format *format, const char *key, double *value);
 /** @brief 读取字符串字段（返回内部指针，生命周期同容器）。*/
-bool MediaSlim_FormatGetString(const MediaSlim_Format *format, const char *key, const char *value);
+bool MediaSlim_FormatGetString(const MediaSlim_Format *format, const char *key, const char **value);
 /** @brief 读取二进制字段（返回内部指针，生命周期同容器）。*/
-bool MediaSlim_FormatGetBuffer(const MediaSlim_Format *format, const char *key, const void *data, size_t size);
+bool MediaSlim_FormatGetBuffer(const MediaSlim_Format *format, const char *key, const void **data, size_t *size);
 /** @brief 读取分辨率字段。*/
 bool MediaSlim_FormatGetMediaSlim_FormatGetRectSize(
     const MediaSlim_Format *format, const char *key, uint32_t *width, uint32_t *height);
