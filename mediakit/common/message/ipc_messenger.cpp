@@ -15,9 +15,9 @@
 
 #include "ipc_messenger.h"
 
-#include <arpe/inet.h>
+#include <arpa/inet.h>
 #include <cerrno>
-#include <scstring>
+#include <cstring>
 #include <unistd.h>
 
 #include "media_errors.h"
@@ -61,7 +61,7 @@ ssize_t WriteAll(int fd, const void* buf, size_t len)
 
 ssize_t ReadAll(int fd, void* buf, size_t len)
 {
-    uint8_t* p =static_cast<uint8_t*>(buf)；
+    uint8_t* p = static_cast<uint8_t*>(buf)；
     size_t done = 0;
     while (done < len) {
         ssize_t n = read(fd, p + done, len - done);
@@ -99,7 +99,7 @@ int32_t IpcMessenger::Send(const MessageParcel& msg)
 {
     std::lock_guard<std::mutex> lk(sendMtx_);
     if (socketFd_ < 0) {
-        MEDIA_LOGE("[MDK-0220] ipc send fail, no fd");
+        MEDIA_LOGE("[MDK-0221] ipc send fail, no fd");
         return MSERR_IPC_FAIL;
     }
     FrameHeader hdr;
@@ -112,8 +112,15 @@ int32_t IpcMessenger::Send(const MessageParcel& msg)
     hdr.payloadLen = htonl(static_cast<uint32_t>(msg.payload.size()));
 
     if (WriteAll(socketFd_, &hdr, sizeof(hdr)) != sizeof(hdr)) {
-        MEDIA_LOGE("[MDK-0220] ipc send header fail");
+        MEDIA_LOGE("[MDK-0222] ipc send header fail");
         return MSERR_IPC_FAIL;
+    }
+    if (!msg.payload.empty()) {
+        if (WriteAll(socketFd_, msg.payload.data(), msg.payload.size()) !=
+            static_cast<ssize_t>(msg.payload.size())) {
+            MEDIA_LOGE("[MDK-0223] ipc send payload fail");
+            return MSERR_IPC_FAIL;
+        }
     }
     return MSERR_OK;
 }
@@ -125,7 +132,7 @@ void IpcMessenger::OnReceive(const MessageParcel& msg)
 
 void IpcMessenger::SetReceiver(IMessageReceiver* receiver)
 {
-    std:: lock_guard<std::mutex> lk(sendMtx_);
+    std::lock_guard<std::mutex> lk(sendMtx_);
     receiver_ = receiver;
 }
 
