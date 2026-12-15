@@ -13,8 +13,8 @@
  * limitations under the License.
  */
 
-#ifndef OHOS_MEDIA_MEDIAKIT_INTERFACES_INTERKITS_MEDIA_SERVICE_H
-#define OHOS_MEDIA_MEDIAKIT_INTERFACES_INTERKITS_MEDIA_SERVICE_H
+#ifndef OHOS_MEDIA_MEDIAKIT_INTERFACES_INNERKITS_MEDIA_SERVICE_H
+#define OHOS_MEDIA_MEDIAKIT_INTERFACES_INNERKITS_MEDIA_SERVICE_H
 
 #include <cstdint>
 #include <functional>
@@ -25,7 +25,7 @@
 #include "media_data_types.h"
 
 namespace OHOS {
-namespace Mediaj {
+namespace Media {
 
 enum class InstanceType : int32_t {
     AV_PLAYER = 0,
@@ -57,7 +57,7 @@ struct InstanceEvent {
 
 using EventListener = std::function<void(const InstanceEvent&)>;
 
-struct ExtractorMeidaInfo {
+struct ExtractorMediaInfo {
     std::string fileType;
     int64_t durationMs = 0;
     uint32_t bitRate = 0;
@@ -68,39 +68,39 @@ struct ExtractorMeidaInfo {
 };
 
 
-class MeidaServiceClient {
+class MediaServiceClient {
 public:
-    static MeidaServiceClient& GetInstance();
+    static MediaServiceClient& GetInstance();
 
     int32_t CreateInstance(InstanceType type, int32_t& outInstanceid);
     int32_t ReleaseInstance(int32_t instanceId);
     int32_t QueryInstance(int32_t instanceId, InstanceInfo& outInfo);
-    int32_t QueryAllInstances(std:;vector<InstanceInfo>& outInfos);
+    int32_t QueryAllInstances(std::vector<InstanceInfo>& outInfos);
     int32_t RegisterEventListener(int32_t instanceId, const EventListener& listener);
 
-    int32_t SerExtractorSource(int32_t instanceId, const std::string& source);
-    int32_t GetExtractorMeidaInfo(int32_t instanceId, ExtractorMediaInfo& ountInfo);
+    int32_t SetExtractorSource(int32_t instanceId, const std::string& source);
+    int32_t GetExtractorMediaInfo(int32_t instanceId, ExtractorMediaInfo& ountInfo);
 
-    int32_t GetMeidaInfo(const std::string& filePath, MediaInfo& outInfo);
+    int32_t GetMediaInfo(const std::string& filePath, MediaInfo& outInfo);
 
-    int32_t InitExtractor(int32_t instanceId, const std::stirng& filePath, ExtractMode mode );
+    int32_t InitExtractor(int32_t instanceId, const std::string& filePath, ExtractMode mode );
     int32_t ExtractThumbnail(int32_t instanceId, int64_t timePointMs, BufferInfo& outBufferInfo);
 
-pirvate:
-    MeidaServiceClient();
-    ~MeidaServiceClient();
-    MeidaServiceClient(const MeidaServiceClient&) = delete;
-    MeidaServiceClient& operator=(const MeidaServiceClient&) = delete;
+private:
+    MediaServiceClient();
+    ~MediaServiceClient();
+    MediaServiceClient(const MediaServiceClient&) = delete;
+    MediaServiceClient& operator=(const MediaServiceClient&) = delete;
 
-    struct Imp;
+    struct Impl;
     std::unique_ptr<Impl> impl_;
 };
 
 class MediaBrowserInnerApi {
 public:
-    using MeidaInfoCallback = std::function<void(int32_t errCode, const MediaInfo& info)>;
+    using MediaInfoCallback = std::function<void(int32_t errCode, const MediaInfo& info)>;
 
-    static void GetMediaInfo(const std::string& filePath, const MediaInfoCallbck& callback);
+    static void GetMediaInfo(const std::string& filePath, const MediaInfoCallback& callback);
 
     static int32_t GetMediaInfoSync(const std::string& filePath, MediaInfo& info);
 
@@ -110,4 +110,4 @@ public:
 } // namespace Media
 } // namespace OHOS
 
-#endif // OHOS_MEDIA_MEDIAKIT_INTERFACES_INTERKITS_MEDIA_SERVICE_H
+#endif // OHOS_MEDIA_MEDIAKIT_INTERFACES_INNERKITS_MEDIA_SERVICE_H

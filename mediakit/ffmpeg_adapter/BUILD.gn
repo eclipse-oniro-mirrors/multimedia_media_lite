@@ -20,7 +20,7 @@ config("ffmpeg_adapter_config") {
 # FFmpeg wrapper exposed as an inner API. It hides libav* types behind a small
 # C++ interface (ffmpeg_muxer.h) so callers do not depend on ffmpeg headers.
 if (defined(ohos_lite)) {
-    static_library("media_ffmepg_adapter") {
+    static_library("media_ffmpeg_adapter") {
         sources = [ "src/ffmpeg_muxer.cpp" ]
 
         public_configs = [
@@ -36,6 +36,6 @@ if (defined(ohos_lite)) {
     }
 } else {
     group("media_ffmpeg_adapter") {
-        
+
     }
 }

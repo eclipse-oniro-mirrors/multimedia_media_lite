@@ -26,14 +26,14 @@
 namespace OHOS {
 namespace Media {
 
-namesapce {
+namespace {
 
-constexpr size_t kExtractorThreadStackSize = 32 * 1024；
+constexpr size_t kExtractorThreadStackSize = 32 * 1024;
 constexpr const char* kExtractorThreadName = "avExtractor";
 
 void DumpMediaInfo(const MediaInfo& info, const std::string& filePath)
 {
-    HAL_UartDebufPrintf("[MDK-0174] getmediainfo ok fmt=%s dur=%lldms bitrate=%lld fileSize=%lld path=%s\r\n",
+    HAL_UartDebugPrintf("[MDK-0174] getmediainfo ok fmt=%s dur=%lldms bitrate=%lld fileSize=%lld path=%s\r\n",
                         info.format.c_str(),
                         static_cast<long long>(info.duration),
                         static_cast<long long>(info.bitrate),
@@ -41,7 +41,7 @@ void DumpMediaInfo(const MediaInfo& info, const std::string& filePath)
                         filePath.c_str());
     if (info.videoTrack.codecType == CodecType::CODEC_TYPE_VIDEO) {
         HAL_UartDebugPrintf("[MDK-0176] video track codec=%s %dx%d fps=%d\r\n",
-                            info.videTrack.codecName.c_str(), info.videoTrack.width,
+                            info.videoTrack.codecName.c_str(), info.videoTrack.width,
                             info.videoTrack.height, info.videoTrack.fps);
     }
     if (info.audioTrack.codecType == CodecType::CODEC_TYPE_AUDIO) {
@@ -51,11 +51,11 @@ void DumpMediaInfo(const MediaInfo& info, const std::string& filePath)
     }
 }
 
-struct CacheFrame {
+struct CachedFrame {
     std::shared_ptr<IDecoder> decoder;
     std::shared_ptr<void> owner;
 };
-CacheFrame gLastFrame;
+CachedFrame gLastFrame;
 std::mutex gLastFrameMtx;
 
 void CacheLastFrame(const std::shared_ptr<IDecoder>& decoder, const std::shared_ptr<void>& owner)
@@ -66,7 +66,7 @@ void CacheLastFrame(const std::shared_ptr<IDecoder>& decoder, const std::shared_
     HAL_UartDebugPrintf("[AVExtractor] frame cached, kept alive across deinit\r\n");
 }
 
-void DropCacheFrame()
+void DropCachedFrame()
 {
     std::lock_guard<std::mutex> lk(gLastFrameMtx);
     if (gLastFrame.owner == nullptr) {
@@ -74,7 +74,7 @@ void DropCacheFrame()
     }
     gLastFrame.owner.reset();
     gLastFrame.decoder.reset();
-    HAL_UartDebugPrintf("[AVExtractor] frame cache release\r\n");
+    HAL_UartDebugPrintf("[AVExtractor] frame cache released\r\n");
 }
 
 bool DecoderLentToCache(const IDecoder* decoder)
@@ -172,9 +172,9 @@ void AVExtractorInstance::SetMode(ExtractMode mode)
     if (mode_ != mode) {
         hasCached_ = false;
         cachedFilePath_.clear();
-        cached_ = MediaInfo();
+        cached_ = MediaInfo{};
     }
-    mode_ = mdoe;
+    mode_ = mode;
 }
 
 int32_t AVExtractorInstance::GetMediaInfo(const std::string& filePath, MediaInfo& outInfo)
@@ -184,7 +184,7 @@ int32_t AVExtractorInstance::GetMediaInfo(const std::string& filePath, MediaInfo
     }
     int32_t ret = ERR_OK;
     if (!RunOnWorker([this, &filePath, &outInfo, &ret]() { ret = DoGetMediaInfo(filePath, outInfo); })) {
-        reutrn ERR_INSTANCE_BUSY;
+        return ERR_INSTANCE_BUSY;
     }
     return ret;
 }
@@ -197,14 +197,14 @@ int32_t AVExtractorInstance::DoGetMediaInfo(const std::string& filePath, MediaIn
             return ERR_INSTANCE_BUSY;
         }
 
-        if (hasCache_ && cachedFilePath_ == filePath) {
+        if (hasCached_ && cachedFilePath_ == filePath) {
             HAL_UartDebugPrintf("[MDK-0175] getmediainfo cache hit path=%s\r\n", filePath.c_str());
             outInfo = cached_;
             return ERR_OK;
         }
-        HAL_UartDebugPrintf("[MDK-0175] getmediainfo cache miss path=%s\r\n",
+        HAL_UartDebugPrintf("[MDK-0175] getmediainfo cache miss path=%s hasCached_=%d\r\n",
                             filePath.c_str(), hasCached_ ? 1 : 0);
-        int32_t ensureRet = EnsureExtactor();
+        int32_t ensureRet = EnsureExtractor();
         if (ensureRet != ERR_OK) {
             return ensureRet;
         }
@@ -265,7 +265,7 @@ void AVExtractorInstance::ReleaseEngine()
     }
     hasCached_ = false;
     cachedFilePath_.clear();
-    cached_ = MediaInfo();
+    cached_ = MediaInfo{};
 }
 
 int32_t AVExtractorInstance::Init(const std::string& filePath, ExtractMode mode)
@@ -285,17 +285,17 @@ int32_t AVExtractorInstance::DoInit(const std::string& filePath, ExtractMode mod
     }
     if (!HeapHeadroomAvailable(3)) {
         HAL_UartDebugPrintf("[AVExtractor] init fail: low heap id=%d\r\n", id_);
-        HandleErro(MSERR_NO_MEMORY);
+        HandleError(MSERR_NO_MEMORY);
         return MSERR_NO_MEMORY;
     }
 
-    DropCacheFrame();
+    DropCachedFrame();
     std::shared_ptr<IDemuxer> demuxer;
     DemuxMediaInfo info{};
     ret = CreateDemuxSession(filePath, demuxer, info);
     std::shared_ptr<IDecoder> decoder;
     std::shared_ptr<IImageSink> sink;
-    if (ret == MSERR_OK && mode == ExtactMode::META_AND_THUMBNAIL) {
+    if (ret == MSERR_OK && mode == ExtractMode::META_AND_THUMBNAIL) {
         ret = CreateDecodeSession(info, decoder, sink);
     }
     if (ret != MSERR_OK) {
@@ -306,14 +306,14 @@ int32_t AVExtractorInstance::DoInit(const std::string& filePath, ExtractMode mod
         std::lock_guard<std::mutex> lk(mtx_);
         demuxer_ = demuxer;
         mediaInfo_ = info;
-        deocder_ = decoder;
+        decoder_ = decoder;
         sink_ = sink;
         filePath_ = filePath;
         mode_ = mode;
         extractorState_ = ExtractorState::READY;
     }
     HAL_UartDebugPrintf("[AVExtractor] init ok id=%d mode=%d\r\n", id_, static_cast<int32_t>(mode));
-    MEDIA_LOGI("[MDK-0232] extractor init ok id=%d mode=%d\r\n", id_, static_cast<int32_t>(mode));
+    MEDIA_LOGI("[MDK-0232] extractor init ok id=%d mode=%d", id_, static_cast<int32_t>(mode));
     return MSERR_OK;
 }
 
@@ -323,8 +323,8 @@ int32_t AVExtractorInstance::CheckInitRequest(const std::string& filePath, Extra
     HAL_UartDebugPrintf("[AVExtractor] init id=%d mode=%d path=%s\r\n", id_,
                         static_cast<int32_t>(mode), filePath.c_str());
     if (extractorState_ == ExtractorState::READY || extractorState_ == ExtractorState::EXTRACTING) {
-        HAL_UartDebugPrintf("[AVExtractor] init rejected: already ready id=%d mode=%d path=%s\r\n",
-                            id_, static_cast<int32_t>(mode), filePath.c_str());
+        HAL_UartDebugPrintf("[AVExtractor] init rejected: already ready id=%d state=%s\r\n",
+                            id_, static_cast<int32_t>(extractorState_));
         return MSERR_ALREADY_EXISTS;
     }
     if (filePath.empty()) {
@@ -366,7 +366,7 @@ int32_t AVExtractorInstance::CreateDemuxSession(const std::string& filePath,
     return ret;
 }
 
-int32_t AVExtactorInstance::CreateDecodeSession(const DemuxMediaInfo& info,
+int32_t AVExtractorInstance::CreateDecodeSession(const DemuxMediaInfo& info,
                                                 std::shared_ptr<IDecoder>& decoder,
                                                 std::shared_ptr<IImageSink>& sink)
 {
@@ -375,7 +375,7 @@ int32_t AVExtactorInstance::CreateDecodeSession(const DemuxMediaInfo& info,
     int32_t ret = decoder->Init(DemuxCodecType::H264, info.videoTrack.width,
                                 info.videoTrack.height, info.videoTrack.frameRate);
     if (ret != MSERR_OK) {
-        HAL_UartDebugPrintf("[AVExtractor] decoder init fail ret=%d %dx%d@%dfps\r\n", ret
+        HAL_UartDebugPrintf("[AVExtractor] decoder init fail ret=%d %dx%d@%dfps\r\n", ret,
                             info.videoTrack.width, info.videoTrack.height, info.videoTrack.frameRate);
         MEDIA_LOGE("[MDK-0231] decoder init fail ret=%d", ret);
         return ret;
@@ -385,7 +385,7 @@ int32_t AVExtactorInstance::CreateDecodeSession(const DemuxMediaInfo& info,
     return MSERR_OK;
 }
 
-int32_t AVExtactorInstance::LocateKeyFrame(int64_t timePointMs, Sample& sample)
+int32_t AVExtractorInstance::LocateKeyFrame(int64_t timePointMs, Sample& sample)
 {
     if (demuxer_ == nullptr) {
         return MSERR_INVALID_STATE;
@@ -393,7 +393,7 @@ int32_t AVExtactorInstance::LocateKeyFrame(int64_t timePointMs, Sample& sample)
     return demuxer_->ReadKeyFrameSample(timePointMs, sample);
 }
 
-int32_t AVExtactorInstance::ExtractThumbnail(int64_t timePointMs, BufferInfo& bufferInfo)
+int32_t AVExtractorInstance::ExtractThumbnail(int64_t timePointMs, BufferInfo& bufferInfo)
 {
     int32_t ret = MSERR_OK;
     if (!RunOnWorker([this, &timePointMs, &bufferInfo, &ret]() {
@@ -404,7 +404,7 @@ int32_t AVExtactorInstance::ExtractThumbnail(int64_t timePointMs, BufferInfo& bu
     return ret;
 }
 
-int32_t AVExtactorInstance::DoExtractThumbnail(int64_t timePointMs, BufferInfo& bufferInfo)
+int32_t AVExtractorInstance::DoExtractThumbnail(int64_t timePointMs, BufferInfo& bufferInfo)
 {
     int probeChunks = 0;
     int32_t ret = CheckExtractRequest(timePointMs, probeChunks);
@@ -414,7 +414,7 @@ int32_t AVExtactorInstance::DoExtractThumbnail(int64_t timePointMs, BufferInfo& 
     if (!HeapHeadroomAvailable(probeChunks)) {
         HAL_UartDebugPrintf("[AVExtractor] extract fail: low heap id=%d needChunk=%d\r\n",
                             id_, probeChunks);
-        HandleErro(MSERR_NO_MEMORY);
+        HandleError(MSERR_NO_MEMORY);
         return MSERR_NO_MEMORY;
     }
 
@@ -426,8 +426,8 @@ int32_t AVExtactorInstance::DoExtractThumbnail(int64_t timePointMs, BufferInfo& 
         return ret;
     }
     {
-        std::lock_guard<std::mutex> lk(mtx_):
-        pendingFrameOwner_ = std::mov(frameOwner);
+        std::lock_guard<std::mutex> lk(mtx_);
+        pendingFrameOwner_ = std::move(frameOwner);
         CacheLastFrame(decoder_, pendingFrameOwner_);
         extractorState_ = ExtractorState::READY;
     }
@@ -437,36 +437,36 @@ int32_t AVExtactorInstance::DoExtractThumbnail(int64_t timePointMs, BufferInfo& 
     return MSERR_OK;
 }
 
-int32_t AVExtactorInstance::CheckExtractRequest(int64_t timePointMs, int& probeChunks)
+int32_t AVExtractorInstance::CheckExtractRequest(int64_t timePointMs, int& probeChunks)
 {
     std::lock_guard<std::mutex> lk(mtx_);
     HAL_UartDebugPrintf("[AVExtractor] extract id=%d timeMs=%lld\r\n",
                         id_, static_cast<long long>(timePointMs));
     if (extractorState_ != ExtractorState::READY) {
         HAL_UartDebugPrintf("[AVExtractor] extract fail: invalid state id=%d state=%d\r\n",
-                            id_, static_cast<long long>(extractorState_));
+                            id_, static_cast<int32_t>(extractorState_));
         return MSERR_INVALID_STATE;
     }
-    if (mode_ != ExtractMode:;META_AND_THUMBNAIL || decoder_ == nullptr || sink_ == nullptr) {
+    if (mode_ != ExtractMode::META_AND_THUMBNAIL || decoder_ == nullptr || sink_ == nullptr) {
         HAL_UartDebugPrintf("[AVExtractor] extract fail: pipeline not ready id=%d\r\n", id_);
         return MSERR_INVALID_STATE;
     }
     if (timePointMs < 0 || (mediaInfo_.durationMs > 0 && timePointMs > mediaInfo_.durationMs)) {
-        HAL_UartDebugPrintf("[AVExtractor] extract fail: bad time id=%d timeMs=%d durMs=%lld\r\n",
+        HAL_UartDebugPrintf("[AVExtractor] extract fail: bad time id=%d timeMs=%lld durMs=%lld\r\n",
                             id_, static_cast<long long>(timePointMS),
                             static_cast<long long>(mediaInfo_.durationMs));
         return MSERR_INVALID_PARAM;
     }
 
     const int64_t keyframeBytes = static_cast<int64_t>(mediaInfo_.videoTrack.width) *
-        mediaInfo.videoTrack.height * 3 / 10;
+        mediaInfo_.videoTrack.height * 3 / 10;
     probeChunks = static_cast<int>(
         (keyframeBytes + MEDIA_CHUNK_ALLOC_MAX - 1) / MEDIA_CHUNK_ALLOC_MAX) + 3;
     extractorState_ = ExtractorState::EXTRACTING;
     return MSERR_OK;
 }
 
-int32_t AVExtactorInstance::RunThumbnailPipeline(int64_t timePointMs, BufferInfo& bufferInfo,
+int32_t AVExtractorInstance::RunThumbnailPipeline(int64_t timePointMs, BufferInfo& bufferInfo,
                                                  std::shared_ptr<void>& frameOwner)
 {
     Sample sample;
@@ -493,7 +493,7 @@ int32_t AVExtactorInstance::RunThumbnailPipeline(int64_t timePointMs, BufferInfo
     return MSERR_OK;
 }
 
-void AVExtactorInstance::HandleError(int32_t errCode)
+void AVExtractorInstance::HandleError(int32_t errCode)
 {
     HAL_UartDebugPrintf("[AVExtractor] error id=%d err=%d, releasing resources\r\n", id_, errCode);
     MEDIA_LOGE("[MDK-0236] extractor error=%d id=%d, releasing resources", errCode, id_);
@@ -504,27 +504,27 @@ void AVExtactorInstance::HandleError(int32_t errCode)
     {
         std::lock_guard<std::mutex> lk(mtx_);
 
-        lentToCache = DecoderLentToCache(deocder_.get());
+        lentToCache = DecoderLentToCache(decoder_.get());
         pendingFrameOwner_.reset();
-        decoder = std::mov(decoder_);
+        decoder = std::move(decoder_);
         sink = std::move(sink_);
         demuxer = std::move(demuxer_);
         extractorState_ = ExtractorState::ERROR;
     }
     if (decoder != nullptr && !lentToCache) {
-        deocder->Release();
+        decoder->Release();
     }
     if (demuxer != nullptr) {
         demuxer->Close();
     }
 }
 
-void AVExtactorInstance::Deinit()
+void AVExtractorInstance::Deinit()
 {
     (void)RunOnWorker([this]() { DoDeinit(); });
 }
 
-void AVExtactorInstance::DeDeinit()
+void AVExtractorInstance::DeDeinit()
 {
     bool lentToCache = false;
     std::shared_ptr<IDecoder> decoder;
@@ -555,7 +555,7 @@ void AVExtactorInstance::DeDeinit()
     MEDIA_LOGI("[MDK-0237] extractor deinit id=%d", id_);
 }
 
-int32_t AVExtactorInstance::EnsureWorkerStarted()
+int32_t AVExtractorInstance::EnsureWorkerStarted()
 {
     std::lock_guard<std::mutex> lk(taskMtx_);
     if (threadUp_) {
@@ -564,7 +564,7 @@ int32_t AVExtactorInstance::EnsureWorkerStarted()
     stopping_ = false;
     SetName(kExtractorThreadName);
     SetStackSize(kExtractorThreadStackSize);
-    int32_t ret = MeidaThread::Start();
+    int32_t ret = MediaThread::Start();
     if (ret != MSERR_OK) {
         MEDIA_LOGE("[MDK-0240] avextractor worker start fail id=%d ret=%d", id_, ret);
         return ret;
@@ -573,7 +573,7 @@ int32_t AVExtactorInstance::EnsureWorkerStarted()
     return MSERR_OK;
 }
 
-void AVExtactorInstance::StopWorker()
+void AVExtractorInstance::StopWorker()
 {
     {
         std::lock_guard<std::mutex> lk(taskMtx_);
@@ -591,9 +591,9 @@ void AVExtactorInstance::StopWorker()
     MEDIA_LOGI("[MDK-0241] avextractor worker stopped id=%d", id_);
 }
 
-void AVExtactorInstance::Run()
+void AVExtractorInstance::Run()
 {
-    MEDIA_LOGE("[MDK-0242] avextractor worker enter id=%d", id_);
+    MEDIA_LOGI("[MDK-0242] avextractor worker enter id=%d", id_);
     std::unique_lock<std::mutex> lk(taskMtx_);
     while (!stopping_) {
         if (tasks_.empty()) {
@@ -609,21 +609,21 @@ void AVExtactorInstance::Run()
     MEDIA_LOGI("[MDK-0243] avextractor worker exit id=%d", id_);
 }
 
-bool AVExtactorInstance::RunOnWorker(const std::function<void()>& task)
+bool AVExtractorInstance::RunOnWorker(const std::function<void()>& task)
 {
     if (task == nullptr) {
         return false;
     }
-    int32_t ret = EnsureWirkerStarted();
+    int32_t ret = EnsureWorkerStarted();
     if (ret != MSERR_OK) {
         return false;
     }
     {
         std::lock_guard<std::mutex> lk(taskMtx_);
         if (!threadUp_) {
-            MEDIA_LOGE("[MDK-0244] worker unavailable, run inline id=%d", id_);
+            MEDIA_LOGW("[MDK-0244] worker unavailable, run inline id=%d", id_);
             task();
-            return false;
+            return true;
         }
     }
     std::mutex doneMtx;
@@ -631,11 +631,11 @@ bool AVExtactorInstance::RunOnWorker(const std::function<void()>& task)
     bool done = false;
     {
         std::lock_guard<std::mutex> lk(taskMtx_);
-        tasks.emplace_back([&doneCv, &done, &task]() {
+        tasks_.emplace_back([&doneMtx, &doneCv, &done, &task]() {
             task();
             std::locK_guard<std::mutex> dlk(doneMtx);
             done = true;
-            doneCv.notify_one()
+            doneCv.notify_one();
         });
         taskCv_.notify_one();
     }

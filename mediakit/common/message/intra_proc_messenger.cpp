@@ -22,9 +22,8 @@ namespace OHOS {
 namespace Media {
 
 IntraProcMessenger::IntraProcMessenger(std::shared_ptr<IntraProcMessengerPair> pair, Endpoint side)
-    : pais_(std::move(pair)), side_(side)
+    : pair_(std::move(pair)), side_(side)
 {
-
 }
 
 IntraProcMessenger::~IntraProcMessenger()
@@ -62,7 +61,7 @@ bool IntraProcMessenger::WaitAndPop(MessageParcel& out, int32_t timeoutMs)
     if (pair_ == nullptr) {
         return false;
     }
-    return pair_WaitAndPop(side_, out, timeoutMs);
+    return pair_->WaitAndPop(side_, out, timeoutMs);
 }
 
 void IntraProcMessenger::Shutdown()

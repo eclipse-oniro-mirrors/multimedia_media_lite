@@ -57,3 +57,4 @@ private:
 };
 } // namespace Media
 } // namespace OHOS
+#endif // OHOS_MEDIA_MEDIAKIT_COMMON_THREAD_MEDIA_THREAD_H

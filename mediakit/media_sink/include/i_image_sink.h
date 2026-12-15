@@ -19,7 +19,7 @@
 #include "media_data_types.h"
 
 namespace OHOS {
-namespace Meida {
+namespace Media {
 
 class IImageSink {
 public:
@@ -27,6 +27,7 @@ public:
 
     virtual int32_t ToBufferInfo(const YuvBuffer& yuv, BufferInfo& bufferInfo) = 0;
 };
+
 } // namespace Media
 } // namespace OHOS
 
