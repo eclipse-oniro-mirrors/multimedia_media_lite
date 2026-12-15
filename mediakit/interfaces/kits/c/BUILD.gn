@@ -24,7 +24,7 @@ config("av_extractor_lite_config") {
 
 static_library("media_slim_capi") {
     sources = [
-        "srv/av_extractor_lite.cpp",
+        "src/av_extractor_lite.cpp",
         "src/media_slim_extractor.cpp",
     ]
 
@@ -34,7 +34,7 @@ static_library("media_slim_capi") {
         "//foundation/multimedia/media_lite/mediakit/interfaces/innerkits:media_service_client",
     ]
 
-    dep = [
+    deps = [
         "//foundation/multimedia/media_lite/mediakit/common:media_common",
     ]
 }
