@@ -19,7 +19,7 @@
 #include "jsi.h"
 
 namespace OHOS {
-namespace ACELITE {
+namespace ACELite {
 
 class MediaModule final {
 public:
