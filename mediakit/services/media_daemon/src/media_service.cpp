@@ -37,7 +37,7 @@ namespace {
 MediaService::MediaService()
     : factory_(CreateDefaultInstanceFactory())
 {
-    MEDIA_LOGI("[MDEIA-0100] MediaService ctor, singleInstace=%d",
+    MEDIA_LOGI("[MDK-0100] MediaService ctor, singleInstace=%d",
                 MEDIakit_SINGLE_INSTANCE_ENABLED);
 }
 
@@ -56,13 +56,13 @@ int32_t MediaService::CheckSingleInstanceConstraint(InstanceType type, bool isBa
 {
     (void)isBackground;
     switch (type) {
-            case InstanceType::AV_PLAYER;
-            case InstanceType::AV_RECORDER;
-            case InstanceType::AV_EXTRACTOR;
+            case InstanceType::AV_PLAYER:
+            case InstanceType::AV_RECORDER:
+            case InstanceType::AV_EXTRACTOR:
                 break;
             default:
-              MEDIA_LOGI("[MDEIA-0101a] invailed instance type=%d", static_cast<int32_t>(type));
-              return MSERR_INVAILD_VAL;  
+              MEDIA_LOGE("[MDK-0101a] invalid instance type=%d", static_cast<int32_t>(type));
+              return MSERR_INVALID_VAL;  
     }
     return MSERR_OK;
 }
@@ -71,7 +71,7 @@ int32_t MediaService::AllocInstanceId()
 {
     while (true) {
         int32_t id = nextInstanceId_++;
-        if (id= 0) {
+        if (id <= 0) {
             nextInstanceId_ = 1;
             continue;
         }
@@ -85,10 +85,10 @@ int32_t MediaService::AllocInstanceId()
 int32_t MediaService::CreateInstance(InstanceType type, const std::string& ownerUid,
                                     bool isBackground, int32_t& outInstanceId)
 {
-    std::lock_guard<std::mutex> lk(instanceMtx_);
+    std::lock_guard<std::mutex> lk(instancesMtx_);
     int32_t check = CheckSingleInstanceConstraint(type, isBackground);
     if (check != MSERR_OK) {
-        MEDIA_LOGW("[MDEIA-0101] create rejected, singleInstance, type=%d ret=%d", 
+        MEDIA_LOGW("[MDK-0101] create rejected, singleInstance, type=%d ret=%d", 
                     static_cast<int32_t>(type), check);
         return check;
     }
@@ -101,7 +101,7 @@ int32_t MediaService::CreateInstance(InstanceType type, const std::string& owner
             MEDIA_LOGI("[MDEIA-0102] replace existing inst=%d type=%d", 
                     it->first, static_cast<int32_t>(type));
             it->second->Stop();
-            instances_.earse(it);
+            instances_.erase(it);
             break;
         }
     }
@@ -129,9 +129,9 @@ int32_t MediaService::CreateInstance(InstanceType type, const std::string& owner
     return MSERR_OK;
 }
 
-std::shared_ptr<Instance> MediaService::GetInstanceById(int32_t instanceId)
+std::shared_ptr<IInstance> MediaService::GetInstanceById(int32_t instanceId)
 {
-    std::lock_guard<std::mutex> lk(instanceMtx_);
+    std::lock_guard<std::mutex> lk(instancesMtx_);
     auto it = instances_.find(instanceId);
     if (it == instances_.end()) {
         return nullptr;
@@ -141,7 +141,7 @@ std::shared_ptr<Instance> MediaService::GetInstanceById(int32_t instanceId)
 
 int32_t MediaService::ReleaseInstance(int32_t instanceId)
 {
-    std::lock_guard<std::mutex> lk(instanceMtx_);
+    std::lock_guard<std::mutex> lk(instancesMtx_);
     auto it = instances_.find(instanceId);
     if (it == instances_.end()) {
         MEDIA_LOGW("[MDK-0107] release not found id=%d", instanceId);
@@ -150,16 +150,16 @@ int32_t MediaService::ReleaseInstance(int32_t instanceId)
     if (it->second != nullptr) {
         it->second->Stop();
     }
-    instances_.earse(it);
+    instances_.erase(it);
     MEDIA_LOGI("[MDK-0108] instance released id=%d", instanceId);
     return MSERR_OK;
 }
 
 int32_t MediaService::QueryInstance(int32_t instanceId, InstanceInfo& outInfo) const
 {
-    std::lock_guard<std::mutex> lk(instanceMtx_);
+    std::lock_guard<std::mutex> lk(instancesMtx_);
     auto it = instances_.find(instanceId);
-    if (it == instances_.end() || it->second != nullptr) {
+    if (it == instances_.end() || it->second == nullptr) {
         MEDIA_LOGW("[MDK-0109] query not found id=%d", instanceId);
         return MSERR_INSTANCE_NOT_FOUND;
     }
@@ -169,39 +169,39 @@ int32_t MediaService::QueryInstance(int32_t instanceId, InstanceInfo& outInfo) c
     return MSERR_OK;
 }
 
-int32_t MediaService::QueryAllInstance(std::vector<InstanceInfo>& outInfo) const
+int32_t MediaService::QueryAllInstances(std::vector<InstanceInfo>& outInfos) const
 {
-    std::lock_guard<std::mutex> lk(instanceMtx_);
-    outInfo.clear();
-    outInfo.reserve(instances_.size());
+    std::lock_guard<std::mutex> lk(instancesMtx_);
+    outInfos.clear();
+    outInfos.reserve(instances_.size());
     for (const auto& kv : instances_) {
         if (kv.second != nullptr) {
-            outInfo.push_back(kv.second->GetInfo());
+            outInfos.push_back(kv.second->GetInfo());
         }
     }
-    MEDIA_LOGI("[MDK-010b] queryAll count=%d", static_cast<int32_t>(outInfo.size()));
+    MEDIA_LOGI("[MDK-010b] queryAll count=%d", static_cast<int32_t>(outInfos.size()));
     return MSERR_OK;
 }
 
-int32_t MediaService::GetMediaInfo(int32_t instanceId, const std::string& filePath, MeidaInfo& outInfo)
+int32_t MediaService::GetMediaInfo(int32_t instanceId, const std::string& filePath, MediaInfo& outInfo)
 {
     MEDIA_LOGI("[MDK-0112] daemon getmediainfo enter id=%d path=%s", instanceId, filePath.c_str());
     std::shared_ptr<AVExtractorInstance> extractor;
     {
-        std::lock_guard<std::mutex> lk(instanceMtx_);
+        std::lock_guard<std::mutex> lk(instancesMtx_);
         auto it = instances_.find(instanceId);
-        if (it == instances_.end() || it->second != nullptr) {
+        if (it == instances_.end() || it->second == nullptr) {
             MEDIA_LOGW("[MDK-0109] getmediainfo instance not found id=%d", instanceId);
             return MSERR_INSTANCE_NOT_FOUND;
         }
-        if (it->second->GetInfo.type != InstanceType::AV_EXTRACTOR) {
-            MEDIA_LOGW("[MDK-0110] getmediainfo on non-extractor id=%d", instanceId);
-            return ERR_FORMATE_NOT_SUPPORTED;
+        if (it->second->GetInfo().type != InstanceType::AV_EXTRACTOR) {
+            MEDIA_LOGW("[MDK-0110] getmediainfo on non-extractor instance id=%d", instanceId);
+            return ERR_FORMAT_NOT_SUPPORTED;
         }
         extractor = std::static_pointer_cast<AVExtractorInstance>(it->second);
     }
     int32_t ret = extractor->GetMediaInfo(filePath, outInfo);
-    MEDIA_LOGI("[MDK-0113] daemon getmediainfo response =%d ret=%d", instanceId, ret);
+    MEDIA_LOGI("[MDK-0113] daemon getmediainfo response id=%d ret=%d", instanceId, ret);
     return ret;
 }
 
