@@ -36,9 +36,9 @@ static_library("media_daemon") {
     "../instances/player/src/av_player_instance.cpp",
     "../instances/recorder/src/av_recorder_instance.cpp",
     "../instances/extractor/src/av_extractor_instance.cpp",
-    # ý�����������ȡ���棨SR20260920846441�������� + FFmpeg �����档
-    # CreateMediaExtractor/FFmpegDemuxer �ȷ����� av_extractor_instance.cpp ���ã�
-    # ������ʵ������һ������ media_daemon���豸�಻�������� media_extractor �⣩��
+    # 媒体基本属性提取引擎（SR20260920846441）：工厂 + FFmpeg 主引擎。
+    # CreateMediaExtractor/FFmpegDemuxer 等符号由 av_extractor_instance.cpp 引用，
+    # 必须与实例代码一并编入 media_daemon（设备侧不单独链接 media_extractor 库）。
     "../instances/extractor/src/media_extractor_factory.cpp",
   ]
 
@@ -73,12 +73,12 @@ static_library("media_daemon") {
   ]
 
   defines = []
-  # �ü��� FFmpeg ��ѡ���棨SR20260920846441 design 3.7.1/3.7.2����
-  # �������� FFmpegDemuxer���������� lite ������
-  # libavformat/libavcodec/libavutil��riscv32 ��̬�⣩��
+  # 裁剪版 FFmpeg 主选引擎（SR20260920846441 design 3.7.1/3.7.2）：
+  # 编译完整 FFmpegDemuxer，链接树内 lite 构建的
+  # libavformat/libavcodec/libavutil（riscv32 静态库）。
   deps += [
-    # ͳһʹ�� mediakit/ffmpeg_demuxer �� FfmpegAdapter ��װ��8KB probesize
-    # + 4KB IO buffer�������� <150ms / <24KB ��ƽ̨Լ����
+    # 统一使用 mediakit/ffmpeg_demuxer 的 FfmpegAdapter 封装（8KB probesize
+    # + 4KB IO buffer），满足 <150ms / <24KB 的平台约束。
     "//foundation/multimedia/media_lite/mediakit/ffmpeg_demuxer:media_ffmpeg_demuxer",
     "//third_party/ffmpeg:libavformat_ffmpeg",
     "//third_party/ffmpeg:libavcodec_ffmpeg",
