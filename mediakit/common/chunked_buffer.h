@@ -97,7 +97,7 @@ public:
         }
         size_t offset = 0;
         for (const auto& chunk : chunks_) {
-            if (memcpy_s(dst +offset,dstCap - offset, chunk.data(), chunk.size())) {
+            if (memcpy_s(dst + offset, dstCap - offset, chunk.data(), chunk.size()) != 0) {
                 return false;
             }
             offset += chunk.size();
@@ -107,9 +107,9 @@ public:
 
     // Chunk-wise random-access read of a logical byte range . dst must hold
     // at least len bytes. Reads spanning chunk borders are stitched.
-    bool ReadAt(size_t offset. uint8_t* dst, size_t len) const
+    bool ReadAt(size_t offset, uint8_t* dst, size_t len) const
     {
-        if (dst == nullptr || offset > size_ || len > size_ -offset) {
+        if (dst == nullptr || offset > size_ || len > size_ - offset) {
             return false;
         }
         size_t done = 0;
@@ -125,10 +125,10 @@ public:
             }
             size_t start = (offset > base) ? offset : base;
             size_t n = chunkEnd - start;
-            if (n > len -done) {
-                n = len -done;
+            if (n > len - done) {
+                n = len - done;
             }
-            if (memcpy_s(dst + done, len - done, chunk.data() + (start - base), n)) {
+            if (memcpy_s(dst + done, len - done, chunk.data() + (start - base), n) != 0) {
                 return false;
             }
             done += n;
@@ -143,7 +143,7 @@ public:
     }
 
 private:
-    std:: vector<std::vector<uint8_t>> chunks_;
+    std::vector<std::vector<uint8_t>> chunks_;
     size_t size_ = 0;
 }
 
