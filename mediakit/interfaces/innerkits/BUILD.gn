@@ -1,0 +1,36 @@
+/*
+ * Copyright (c) 2026 Huawei Device Co., Ltd.
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+config("media_service_client_config") {
+    include_dirs = [ "." ]
+    visibility = [ "*" ]
+}
+
+# Inner API target. The implementation is compiled into the media_service_client
+# static library (frameworks/mediakit/client); this target only exposes the
+# header path and links media_client so consumers get MediaServiceClinet symbols.
+source_set("media_service_client") {
+    public_configs = [ ":media_service_client_config" ]
+
+    include_dirs = [
+      ".",
+      "../../frameworks/mediakit/client/include",
+    ]
+
+    public_deps = [
+        "//foundation/multimedia/media_lite/mediakit/frameworks/mediakit/client:media_client",
+        "//foundation/multimedia/media_lite/mediakit/services/media_daemon:media_daemon",
+    ]
+}
