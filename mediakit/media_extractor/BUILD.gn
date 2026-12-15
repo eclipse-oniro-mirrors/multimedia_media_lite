@@ -1,0 +1,19 @@
+config("media_extractor_config") {
+  include_dirs = [ "include" ]
+}
+
+if (defined(ohos_lite)) {
+  static_library("media_extractor") {
+    sources = [ "src/mp4_demuxer.cpp" ]
+
+    public_configs = [ ":media_extractor_config" ]
+
+    public_deps = [
+      "//foundation/multimedia/media_lite/mediakit/common:media_common",
+      "//foundation/multimedia/media_lite/mediakit/ffmpeg_demuxer:media_ffmpeg_demuxer",
+    ]
+  }
+} else {
+  group("media_extractor") {
+  }
+}

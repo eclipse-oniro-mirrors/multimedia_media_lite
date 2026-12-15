@@ -1,0 +1,28 @@
+config("media_decoder_config") {
+  include_dirs = [ "include" ]
+}
+
+if (defined(ohos_lite)) {
+  static_library("media_decoder") {
+    sources = [ "src/video_decoder_hal.cpp" ]
+
+    public_configs = [ ":media_decoder_config" ]
+
+    public_deps = [
+      "//foundation/multimedia/media_lite/mediakit/common:media_common",
+    ]
+
+    include_dirs = [
+      # vendor vdec HAL headers (HAL_Vdec* request/push/acquire/release)
+      "//vendor/huawei/drivers/peripheral/video_wear",
+      "//vendor/huawei/foundation/multimedia/video_wear/services/interfaces/kits",
+      "//vendor/huawei/foundation/multimedia/video_wear/services/interfaces/innerkits",
+      # vdec_service_api.h -> iunknown.h -> ohos_types.h dependency chain
+      "//vendor/huawei/foundation/distributedschedule/samgr_lite/interfaces/kits/samgr",
+      "//commonlibrary/utils_lite/include",
+    ]
+  }
+} else {
+  group("media_decoder") {
+  }
+}

@@ -1,0 +1,29 @@
+import("//foundation/arkui/ace_engine_lite/ace_lite.gni")
+
+config("media_js_api_config") {
+  include_dirs = [ "include" ]
+}
+
+# JS binding for the MediaKit basic framework (SR20260920844778, scenario 2).
+# media_js_api.cpp depends on the ACE lite JSI headers, so it is only built
+# when the ACE lite engine is part of the product.
+static_library("media_js_api") {
+  sources = []
+
+  public_configs = [ ":media_js_api_config" ]
+
+  public_deps = [
+    "//foundation/multimedia/media_lite/mediakit/interfaces/innerkits:media_service_client",
+    # bmp_dump.h / DumpBufferInfoToFile: extractThumbnail savePath 可视化验证。
+    "//foundation/multimedia/media_lite/mediakit/common:media_common",
+  ]
+
+  if (ace_engine_lite_media_lite_enable) {
+    sources += [ "src/media_js_api.cpp" ]
+    include_dirs = ace_lite_include_dirs
+  }
+
+  assert(
+      sources != [],
+      "media_js_api requires ace_engine_lite_media_lite_enable to build media_js_api.cpp")
+}
