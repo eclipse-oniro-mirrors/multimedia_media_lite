@@ -24,7 +24,7 @@
 namespace OHOS {
 namespace Media {
 
-// 基础层原数提取抽象
+// 基础层元数据提取抽象
 // 当前实现为FFmpegDemuxer（裁剪版 FFmpeg libavformat） 接口命名
 // 与需求文档保持一致（Open/GetMediaInfo/Close）
 class IMediaExtractor {
@@ -46,7 +46,7 @@ public:
 
 // 编译期选择配置的demux引擎的工厂
 // （design 3.7.6: 裁剪版 FFmpeg 为主选，轻量版为兜底）
-std::unique_ptt<IMediaExtractor> CreateAVExtractor();
+std::unique_ptr<IMediaExtractor> CreateMediaExtractor();
 
 } // namespace Media
 } // namespace OHOS
