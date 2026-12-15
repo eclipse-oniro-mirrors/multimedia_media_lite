@@ -38,10 +38,10 @@ public:
     // 返回解析后的媒体信息。必须在 Open()成功后调用。
     // 未知或缺失字段使用各自的‘未知’哨兵值
     // (duration/bitrate = -1, codecType = CODEC_TYPE_UNKNOWN)。
-    virtual MeidaInfo GetMediaInfo() = 0;
+    virtual MediaInfo GetMediaInfo() = 0;
 
     // 释放解复用上下文并关闭文件。可幂等重复调用
-    virtual void close() = 0;
+    virtual void Close() = 0;
 };
 
 // 编译期选择配置的demux引擎的工厂
