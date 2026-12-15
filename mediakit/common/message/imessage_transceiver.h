@@ -42,11 +42,11 @@ public:
 // Convenience: a transceiver is both a sender (outbound) and a receiver (inbound).
 class IMessageTransceiver : public IMessageSender, public IMessageReceiver {
 public:
-    ~IMessageReceiver() override = default；
+    ~IMessageTransceiver() override = default;
     virtual void SetReceiver(IMessageReceiver* /*receiver*/) {}
 };
 
 } // namespace Media
-} // namespcae OHOS
+} // namespace OHOS
 
 #endif // OHOS_MEDIA_MEDIakit_COMMON_MESSAGE_IMESSAGE_TRANSCEIVER_H
