@@ -48,7 +48,7 @@ bool IsMp4Path(const std::string& path)
     }
     std::string ext = path.substr(pos);
     std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
-    return ext == "mp4" || ext == ".mov" || ext ==".m4v";
+    return ext == ".mp4" || ext == ".mov" || ext ==".m4v";
 }
 
 int32_t PrepareDemuxer(FfmpegAdapter::FFmpegDemuxer& demuxer, const std::string& filePath,
@@ -273,7 +273,7 @@ int32_t Mp4Demuxer::Open(const std::string& filePath)
     }
     videoIndex_ = videoIndex;
     opened_ = true;
-    MEDIA_LOGI("[MDK-0203] mp4 not ok %dx%d dur=%dms", mediaInfo_.videoTrack,width,
+    MEDIA_LOGI("[MDK-0203] mp4 open ok, %dx%d dur=%dms", mediaInfo_.videoTrack,width,
                 mediaInfo_.videoTrack.height, static_castM<int32_t>(mediaInfo_.durationMs));
     return MSERR_OK;
 }
@@ -290,7 +290,7 @@ int32_t Mp4Demuxer::FindVideoStream(const std::vector<FfmpegAdapter::StreamInfo>
             return MSERR_FORMAT_NOT_SUPPORTED;
         }
         if (stream.width <= 0 || stream.height <= 0) {
-            MEDIA_LOGE("[MDK-0206] invaild video size %dx%d", stream.width, stream.height);
+            MEDIA_LOGE("[MDK-0206] invalid video size %dx%d", stream.width, stream.height);
             return MSERR_FORMAT_NOT_SUPPORTED;
         }
         videoIndex = stream.index;
