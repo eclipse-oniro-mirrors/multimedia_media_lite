@@ -34,12 +34,12 @@ extern "C" {
 
 
 /**
-* #brief 通用键值容器不透明句柄
+* @brief 通用键值容器不透明句柄
 *
 * 设计目标：
 *   - 字段增加：新增一个字符串 key 即可，无需修改任何结构体；
 *   - 字段类型增加：一对Set/Get 封装，
-*     容易内部统一按 {type， data，size} 存储，ABI 不变。
+*     容器内部统一按 {type， data，size} 存储，ABI 不变。
 */
 typedef struct MediaSlim_Format MediaSlim_Format;
 
@@ -82,7 +82,8 @@ bool MediaSlim_FormatGetString(const MediaSlim_Format *format, const char *key, 
 /** @brief 读取二进制字段（返回内部指针，生命周期同容器）。*/
 bool MediaSlim_FormatGetBuffer(const MediaSlim_Format *format, const char *key, const void *data, size_t size);
 /** @brief 读取分辨率字段。*/
-bool MediaSlim_FormatGetMediaSlim_FormatGetRectSize(const MediaSlim_Format *format, const char *key, uint32_t width, uint32_t height);
+bool MediaSlim_FormatGetMediaSlim_FormatGetRectSize(
+    const MediaSlim_Format *format, const char *key, uint32_t *width, uint32_t *height);
 
 /*============================================================================== */
 /* 遍历                                                                          */
