@@ -1,6 +1,6 @@
 {
     "name": "@ohos/media_lite",
-    "description": "Media service framework for mini/small systems.",
+    "description": "Recorder service and player service.",
     "version": "3.1",
     "license": "Apache License 2.0",
     "publishAs": "code-segment",
@@ -29,13 +29,61 @@
                 "init"
             ],
             "third_party": [
-                "bounds_checking_function"
+                "bounds_checking_function",
+                "ffmpeg"
             ]
         },
         "build": {
-            "sub_component": [],
-            "inner_kits": [],
-            "test": []
+            "sub_component": [
+                "//foundation/multimedia/media_lite/mediakit/common:media_common",
+                "//foundation/multimedia/media_lite/mediakit/services/media_daemon:media_daemon",
+                "//foundation/multimedia/media_lite/mediakit/ffmpeg_adapter:media_ffmpeg_adapter",
+                "//foundation/multimedia/media_lite/mediakit/ffmpeg_demuxer:media_ffmpeg_demuxer",
+                "//foundation/multimedia/media_lite/mediakit/frameworks/mediakit/client:media_client",
+                "//foundation/multimedia/media_lite/mediakit/interfaces/kits/js:media_js_api",
+                "//foundation/multimedia/media_lite/mediakit/interfaces/kits/c:media_slim_capi"
+            ],
+            "inner_kits": [
+                {
+                    "name": "//foundation/multimedia/media_lite/mediakit/interfaces/innerkits:media_service_client",
+                    "header": {
+                        "header_files": [
+                            "media_service.h"
+                        ],
+                        "header_base": "//foundation/multimedia/media_lite/mediakit/interfaces/innerkits"
+                    }
+                },
+                {
+                    "name": "//foundation/multimedia/media_lite/mediakit/ffmpeg_adapter:media_ffmpeg_adapter",
+                    "header": {
+                        "header_files": [
+                            "ffmpeg_muxer.h"
+                        ],
+                        "header_base": "//foundation/multimedia/media_lite/mediakit/ffmpeg_adapter/include"
+                    }
+                },
+                {
+                    "name": "//foundation/multimedia/media_lite/mediakit/ffmpeg_demuxer:media_ffmpeg_demuxer",
+                    "header": {
+                        "header_files": [
+                            "ffmpeg_demuxer.h"
+                        ],
+                        "header_base": "//foundation/multimedia/media_lite/mediakit/ffmpeg_demuxer/include"
+                    }
+                },
+                {
+                    "name": "//foundation/multimedia/media_lite/mediakit/interfaces/kits/c:media_slim_capi",
+                    "header": {
+                        "header_files": [
+                            "common/media_slim_common.h",
+                            "common/media_slim_format.h",
+                            "extractor/av_extractor_lite.h",
+                            "extractor/media_slim_avextractor.h"
+                        ],
+                        "header_base": "//foundation/multimedia/media_lite/mediakit/interfaces/kits/c/include"
+                    }
+                }
+            ]
         }
     }
 }
