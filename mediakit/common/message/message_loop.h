@@ -13,8 +13,8 @@
  * limitations under the License.
  */
  
-#ifndef OHOS_MEDIA_MEDIakit_COMMON_MESSAGE_IMESSAGE_LOOP_H
-#define OHOS_MEDIA_MEDIakit_COMMON_MESSAGE_IMESSAGE_LOOP_H
+#ifndef OHOS_MEDIA_MEDIakit_COMMON_MESSAGE_MESSAGE_LOOP_H
+#define OHOS_MEDIA_MEDIakit_COMMON_MESSAGE_MESSAGE_LOOP_H
 
 #include "message_parcel.h"
 
@@ -42,7 +42,7 @@ private:
     std::mutex mtx_;
     std::condition_variable cv_;
     std::deque<MessageParcel> queue_;
-    Handler handler;
+    Handler handler_;
     bool stopped_ = false;
     bool running_ = false;
 };
@@ -50,4 +50,4 @@ private:
 } // namespace Media
 } // namespace OHOS
 
-#endif // OHOS_MEDIA_MEDIakit_COMMON_MESSAGE_IMESSAGE_LOOP_H
+#endif // OHOS_MEDIA_MEDIakit_COMMON_MESSAGE_MESSAGE_LOOP_H
