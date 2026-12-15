@@ -1,0 +1,97 @@
+# Copyright (c) 2026 Huawei Device Co., Ltd.
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+import("//foundation/multimedia/media_lite/config.gni")
+
+config("media_daemon_config") {
+  include_dirs = [
+    "include",
+    "../instances/player/include",
+    "../instances/recorder/include",
+    "../instances/extractor/include",
+    # SR20260920846006 Foundation-layer abstractions used by AVExtractor
+    "../../media_extractor/include",
+    "../../media_decoder/include",
+    "../../media_sink/include",
+  ]
+}
+
+static_library("media_daemon") {
+  sources = [
+    "src/instance_factory.cpp",
+    "src/media_daemon.cpp",
+    "src/media_daemon_reg.cpp",
+    "src/media_service.cpp",
+    "src/so_loader.cpp",
+    "../instances/player/src/av_player_instance.cpp",
+    "../instances/recorder/src/av_recorder_instance.cpp",
+    "../instances/extractor/src/av_extractor_instance.cpp",
+    # 媒体基本属性提取引擎（SR20260920846441）：工厂 + FFmpeg 主引擎。
+    # CreateMediaExtractor/FFmpegDemuxer 等符号由 av_extractor_instance.cpp 引用，
+    # 必须与实例代码一并编入 media_daemon（设备侧不单独链接 media_extractor 库）。
+    "../instances/extractor/src/media_extractor_factory.cpp",
+  ]
+
+  public_configs = [ ":media_daemon_config" ]
+
+  public_deps = [
+    "//foundation/multimedia/media_lite/mediakit/common:media_common",
+    # SR20260920846006: Demuxer (FFmpeg mov) / Decoder (vdec HAL) / Sink (YUV->BufferInfo)
+    "//foundation/multimedia/media_lite/mediakit/media_extractor:media_extractor",
+    "//foundation/multimedia/media_lite/mediakit/media_decoder:media_decoder",
+    "//foundation/multimedia/media_lite/mediakit/media_sink:media_sink",
+  ]
+
+  # Link the client static library so MediaClient::CreatePlayer etc. resolve.
+  deps = [ "//foundation/multimedia/media_lite/mediakit/frameworks/mediakit/client:media_client" ]
+
+  # MediaServiceReg bootstraps the IntraProcMessengerPair and wires both ends
+  # (daemon + client) in single-process mode, so the daemon target needs the
+  # client's header path. The dependency is private to avoid a cycle:
+  # media_daemon -> media_client (impl only) -> media_common.
+  include_dirs = [
+    "//foundation/multimedia/media_lite/mediakit/frameworks/mediakit/client/include",
+    "//foundation/multimedia/media_lite/mediakit/interfaces/innerkits",
+    "//vendor/huawei/drivers/peripheral/bsp_wear/interfaces",
+    # ohos_init.h provides the SYSEX_SERVICE_INIT macro used by
+    # media_daemon_reg.cpp to register MediaServiceReg into the boot flow.
+    "//commonlibrary/utils_lite/include",
+    # samgr_lite.h is needed by media_main.cpp (already linked via services),
+    # included here for completeness if media_daemon_reg ever needs SAMGR APIs.
+    "//vendor/huawei/foundation/distributedschedule/samgr_lite/interfaces/kits/samgr",
+    "//base/hiviewdfx/hilog_lite/interfaces/native/kits/hilog_lite",
+  ]
+
+  defines = []
+  # 裁剪版 FFmpeg 主选引擎（SR20260920846441 design 3.7.1/3.7.2）：
+  # 编译完整 FFmpegDemuxer，链接树内 lite 构建的
+  # libavformat/libavcodec/libavutil（riscv32 静态库）。
+  deps += [
+    # 统一使用 mediakit/ffmpeg_demuxer 的 FfmpegAdapter 封装（8KB probesize
+    # + 4KB IO buffer），满足 <150ms / <24KB 的平台约束。
+    "//foundation/multimedia/media_lite/mediakit/ffmpeg_demuxer:media_ffmpeg_demuxer",
+    "//third_party/ffmpeg:libavformat_ffmpeg",
+    "//third_party/ffmpeg:libavcodec_ffmpeg",
+    "//third_party/ffmpeg:libavutil_ffmpeg",
+  ]
+  if (media_lite_single_process) {
+    defines += [ "MEDIA_LITE_SINGLE_PROCESS=1" ]
+  } else {
+    defines += [ "MEDIA_LITE_SINGLE_PROCESS=0" ]
+  }
+  if (media_lite_single_instance) {
+    defines += [ "MEDIA_LITE_SINGLE_INSTANCE=1" ]
+  } else {
+    defines += [ "MEDIA_LITE_SINGLE_INSTANCE=0" ]
+  }
+}
