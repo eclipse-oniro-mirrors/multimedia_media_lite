@@ -47,7 +47,7 @@ private:
     static void* Trampoline(void* arg);
 
     std::string name_ = "MediaThread";
-    size_t stackSize = 32 * 1024;
+    size_t stackSize_ = 32 * 1024;
     int32_t priority_ = 0;
     pthread_t tid_ = 0;
     std::atomic<bool> running_{false};

@@ -323,7 +323,7 @@ int32_t AVExtractorInstance::CheckInitRequest(const std::string& filePath, Extra
     HAL_UartDebugPrintf("[AVExtractor] init id=%d mode=%d path=%s\r\n", id_,
                         static_cast<int32_t>(mode), filePath.c_str());
     if (extractorState_ == ExtractorState::READY || extractorState_ == ExtractorState::EXTRACTING) {
-        HAL_UartDebugPrintf("[AVExtractor] init rejected: already ready id=%d state=%s\r\n",
+        HAL_UartDebugPrintf("[AVExtractor] init rejected: already ready id=%d state=%d\r\n",
                             id_, static_cast<int32_t>(extractorState_));
         return MSERR_ALREADY_EXISTS;
     }
@@ -524,7 +524,7 @@ void AVExtractorInstance::Deinit()
     (void)RunOnWorker([this]() { DoDeinit(); });
 }
 
-void AVExtractorInstance::DeDeinit()
+void AVExtractorInstance::DoDeinit()
 {
     bool lentToCache = false;
     std::shared_ptr<IDecoder> decoder;
