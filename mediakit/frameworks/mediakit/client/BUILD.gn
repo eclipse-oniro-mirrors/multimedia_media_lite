@@ -1,0 +1,29 @@
+import("//foundation/multimedia/media_lite/config.gni")
+
+config("media_client") {
+    include_dirs = ["include"]
+}
+
+static_library("media_client") {
+    sources = [
+        "src/media_client.cpp",
+        "src/media_service_client.cpp",
+    ]
+
+    public_configs = [ ":media_client_config" ]
+
+    public_deps = [ "//foundation/multimedia/media_lite/mediakit/common::media_common" ]
+
+    include_dirs = [ "../../../interfaces/innerkits" ]
+    defines = []
+    if (media_lite_single_process) {
+        defines += [ "MEDIA_LITE_SINGLE_PROCESS=1" ]
+    } else {
+        defines += [ "MEDIA_LITE_SINGLE_PROCESS=0" ]
+    }
+    if (media_lite_single_instance) {
+        defines += [ "MEDIA_LITE_SINGLE_INSTANCE=1" ]
+    } else {
+        defines += [ "MEDIA_LITE_SINGLE_INSTANCE=0" ]
+    }
+}
