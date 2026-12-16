@@ -1,3 +1,18 @@
+/*
+ * Copyright (c) 2026 Huawei Device Co., Ltd.
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 #ifndef OHOS_MEDIA_MEDIakit_COMMON_ERROR_MEDIA_ERRORS_H
 #define OHOS_MEDIA_MEDIakit_COMMON_ERROR_MEDIA_ERRORS_H
 
@@ -20,9 +35,9 @@ enum MediaServiceErrCode : int32_t {
     MSERR_INTERNAL            = -100,
 
 
-    MS_ERR_INVALID_PARAM      = 401,
+    MSERR_INVALID_PARAM       = 401,
     MSERR_FILE_OPEN_FAILED    = 5400101,
-    MSERR_FORMATE_NOT_SUPPORTED = 5400102,
+    MSERR_FORMAT_NOT_SUPPORTED = 5400102,
     MSERR_DECODE_FAILED       = 5400103,
     MSERR_NO_MEMORY_EXT       = 5400104,
     MSERR_INSTANCE_BUSY       = 5400105,
