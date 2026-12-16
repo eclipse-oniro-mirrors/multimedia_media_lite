@@ -1,3 +1,18 @@
+/*
+ * Copyright (c) 2026 Huawei Device Co., Ltd.
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 #include "av_recorder_instance.h"
 
 #include "media_errors.h"
@@ -7,7 +22,7 @@ namespace OHOS {
 namespace Media {
 
 AVRecorderInstance::AVRecorderInstance(int32_t id, const std::string& ownerUid, bool isBackground)
-    : id_(id), onwerUid_(ownerUid), isBackground_(isBackground), state_(INstanceState::IDLE)
+    : id_(id), ownerUid_(ownerUid), isBackground_(isBackground), state_(InstanceState::IDLE)
 {
 }
 
@@ -37,16 +52,16 @@ InstanceInfo AVRecorderInstance::GetInfo() const
 {
     InstanceInfo info;
     info.instanceId = id_;
-    info.type = InstanceType::AVRECORDER;
+    info.type = InstanceType::AV_RECORDER;
     info.ownerUid = ownerUid_;
     info.state = static_cast<int32_t>(state_);
-    info.isBackground = isBackground;
+    info.isBackground = isBackground_;
     return info;
 }
 
-bool AVRecirderInstance::IsBackground() const
+bool AVRecorderInstance::IsBackground() const
 {
-    return IsBackground_;
+    return isBackground_;
 }
 
 }

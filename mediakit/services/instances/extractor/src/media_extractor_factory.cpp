@@ -1,3 +1,18 @@
+/*
+ * Copyright (c) 2026 Huawei Device Co., Ltd.
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 #include "imedia_extractor.h"
 
 #include <memory>
@@ -28,9 +43,9 @@ int32_t MapStatus(DemuxerStatus status)
         case DemuxerStatus::ERROR_NO_MEMORY:
             return ERR_NO_MEMORY;
         case DemuxerStatus::ERROR_UNSUPPORTED_FORMAT:
-            return ERR_UNSUPPORTED_FORMAT;
+            return ERR_FORMAT_NOT_SUPPORTED;
         case DemuxerStatus::ERROR_IO:
-            return ERR_FILE_OPEN_FAILED:
+            return ERR_FILE_OPEN_FAILED;
         default:
             return ERR_FILE_CORRUPTED;
     }
@@ -42,16 +57,17 @@ public:
 
     ~FFmpegExtractorAdapter() override
     {
-        Cloese();
+        Close();
     }
 
-    int32_t Open(cons std::string &filePath) override
+    int32_t Open(const std::string &filePath) override
     {
         if (filePath.empty() || demuxer_ != nullptr) {
             return ERR_INVALID_PARAMETER;
         }
         filePath_ = filePath;
         MEDIA_LOGI("[MDK-0620] adapter Open enter path =%s", filePath.c_str());
+        demuxer_ = std::make_unique<FFmpegDemuxer>();
         int32_t ret = MapStatus(demuxer_->SetInputPath(filePath));
         MEDIA_LOGI("[MDK-0621] adapter SetInputPath ret=%d", ret);
         if (ret != ERR_OK) {
@@ -59,15 +75,15 @@ public:
             demuxer_.reset();
             return ret;
         }
-        ret = MapStatus(demuxer_->init());
-        MEDIA_LOGI("[MDK-0622] adapter Init ret =%d, ret");
+        ret = MapStatus(demuxer_->Init());
+        MEDIA_LOGI("[MDK-0622] adapter Init ret=%d", ret);
         if (ret != ERR_OK) {
             MEDIA_LOGW("[MDK-0624] adapter Open fail ret=%d path = %s", ret, filePath.c_str());
             demuxer_.reset();
             return ret;
         }
         ret = MapStatus(demuxer_->Prepare());
-        MEDIA_LOGI("[MDK-0622] adapter Prepare ret =%d, ret");
+        MEDIA_LOGI("[MDK-0623] adapter Prepare ret=%d", ret);
         if (ret != ERR_OK) {
             MEDIA_LOGW("[MDK-0624] adapter Open fail ret=%d path = %s", ret, filePath.c_str());
             demuxer_.reset();
@@ -86,16 +102,16 @@ public:
             return info;
         }
         DemuxMediaInfo demuxInfo;
-        if (demuxer_->GetMediaInfo(demuxInfo) ！= DemuxerStatus::STATUS_OK) {
+        if (demuxer_->GetMediaInfo(demuxInfo) != DemuxerStatus::STATUS_OK) {
             MEDIA_LOGW("[MDK-0625] adapter GetMediaInfo fail");
             return info;
         }
         MEDIA_LOGI("[MDK-0625] adapter GetMediaInfo ok fmt=%s durUs=%lld bitrate=%lld streams=%u",
-                   demuxInfo.formatName.c_str(), static_cast<long long>(demuxerInfo.durationUs),
+                   demuxInfo.formatName.c_str(), static_cast<long long>(demuxInfo.durationUs),
                    static_cast<long long>(demuxInfo.bitRate), static_cast<unsigned>(demuxInfo.streams.size()));
         info.format = demuxInfo.formatName;
-        if (demuxInfo.bitRate > 0) {
-            info.bitrate =demuxInfo.durationUs / 1000;
+        if (demuxInfo.durationUs > 0) {
+            info.duration = demuxInfo.durationUs / 1000;
         }
         if (demuxInfo.bitRate > 0) {
             info.bitrate = demuxInfo.bitRate;
@@ -119,7 +135,7 @@ public:
                 info.audioTrack.codecType = CodecType::CODEC_TYPE_AUDIO;
                 info.audioTrack.codecName = stream.codecName;
                 info.audioTrack.sampleRate = stream.sampleRate;
-                info.audioTrack.channels = stream.channnels;
+                info.audioTrack.channels = stream.channels;
             }
         }
         return info;
@@ -138,7 +154,7 @@ private:
 };
 }
 
-std::unique_ptr<IMediaExtractor> CreateMeidaExtractor()
+std::unique_ptr<IMediaExtractor> CreateMediaExtractor()
 {
     return std::make_unique<FFmpegExtractorAdapter>>();
 }
