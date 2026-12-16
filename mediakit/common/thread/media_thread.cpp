@@ -64,15 +64,15 @@ void MediaThread::Run()
     }
 }
 
-void* MediaThread::trampoline(void* arg)
+void* MediaThread::Trampoline(void* arg)
 {
     auto* self = static_cast<MediaThread*>(arg);
     if (self == nullptr) {
         return nullptr;
     }
     char buf[MAX_THREAD_NAME] = {0};
-    size_t n = self->name_.size() < (MAX_THREAD_NAME -1) ?self->name_.size()
-                                                        : (MAX_THREAD_NAME -1);
+    size_t n = self->name_.size() < (MAX_THREAD_NAME - 1) ? self->name_.size()
+                                                          : (MAX_THREAD_NAME - 1);
     std::copy_n(self->name_.begin(), n, buf);
     pthread_setname_np(pthread_self(), buf);
 
@@ -91,7 +91,7 @@ int32_t MediaThread::Start(ThreadFunc func)
     }
 
     pthread_attr_t attr;
-    if (pthraed_attr_init(&attr) != 0) {
+    if (pthread_attr_init(&attr) != 0) {
         MEDIA_LOGE("[MDK-0501] pthread_attr_init fail");
         return MSERR_INTERNAL;
     }
@@ -103,7 +103,7 @@ int32_t MediaThread::Start(ThreadFunc func)
     char* stackBase = nullptr;
     if (stackBuf_ != nullptr) {
         std::uintptr_t raw = reinterpret_cast<std::uintptr_t>(stackBuf_);
-        stackBase = reinterpret_cast<char*>((raw + stackAlign -1) & ~(stackAlign -1));
+        stackBase = reinterpret_cast<char*>((raw + stackAlign - 1) & ~(stackAlign - 1));
     }
     if ((stackBase == nullptr) ||
         (pthread_attr_setstack(&attr, stackBase, alignedSize) != 0)) {
@@ -120,7 +120,7 @@ int32_t MediaThread::Start(ThreadFunc func)
     sp.sched_priority = priority_;
     pthread_attr_setschedparam(&attr, &sp);
 
-    int ret = pthraed_create(&tid_, &attr, Trampoline, this);
+    int ret = pthread_create(&tid_, &attr, Trampoline, this);
     pthread_attr_destroy(&attr);
     if (ret != 0) {
         MEDIA_LOGE("[MDK-0502] pthread_create fail ret=%d", ret);

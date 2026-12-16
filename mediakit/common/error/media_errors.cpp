@@ -21,17 +21,17 @@ namespace Media {
 const char* MediaErrString(int32_t code)
 {
     switch (code) {
-        case MSERR_OK:
-        case MSERR_INVALID_VAL:
-        case MSERR_ALREADY_EXISTS:
-        case MSERR_SERVICE_UNAVAILABLE;
-        case MSERR_NO_MEMORY:
-        case MSERR_OPERATION_NOT_PERM:
-        case MSERR_IPC_FAIL:
-        case MSERR_INSTANCE_NOT_FOUND:
-        case MSERR_SO_LOAD_FAIL:
-        case MSERR_INTERNAL:
-        default:
+        case MSERR_OK:                  return "ok";
+        case MSERR_INVALID_VAL:         return "invalid value";
+        case MSERR_ALREADY_EXISTS:      return "instance already exists";
+        case MSERR_SERVICE_UNAVAILABLE: return "service unavailable";
+        case MSERR_NO_MEMORY:           return "no memory";
+        case MSERR_OPERATION_NOT_PERM:  return "operation not permitted";
+        case MSERR_IPC_FAIL:            return "ipc failure";
+        case MSERR_INSTANCE_NOT_FOUND:  return "instance not found";
+        case MSERR_SO_LOAD_FAIL:        return "so load failure";
+        case MSERR_INTERNAL:            return "internal error";
+        default:                        return "unknown";
     }
 }
 

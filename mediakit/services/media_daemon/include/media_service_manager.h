@@ -33,14 +33,14 @@ public:
     static MediaService& GetInstance();
 
     int32_t CreateInstance(InstanceType type, const std::string& ownerUid,
-                            bool isBackground, int32_t& outInstanceId);
+                           bool isBackground, int32_t& outInstanceId);
     
     int32_t ReleaseInstance(int32_t instanceId);
     int32_t QueryInstance(int32_t instanceId, InstanceInfo& outInfo) const;
-    int32_t QuereAllInsance(std::vector<int32_t>& outInfos) const;
+    int32_t QueryAllInstances(std::vector<InstanceInfo>& outInfos) const;
 
-    int32_t GetMediaInfo(int32_t instanceId， const std::string& filePath, MediaInfo& outInfo);
-    std::shared_ptr<IInstance> getInstanceById(int32_t instanceId);
+    int32_t GetMediaInfo(int32_t instanceId, const std::string& filePath, MediaInfo& outInfo);
+    std::shared_ptr<IInstance> GetInstanceById(int32_t instanceId);
     bool IsSingleInstanceMode() const;
 
 private:
@@ -53,9 +53,9 @@ private:
 
     int32_t AllocInstanceId();
 
-    mutable std::mutex instanceMtx_;
-    std::map<int32_t, std::shared_ptr<IInstance>> instance_;
-    std:: unique_ptr<IInstanceFactory> factory_;
+    mutable std::mutex instancesMtx_;
+    std::map<int32_t, std::shared_ptr<IInstance>> instances_;
+    std::unique_ptr<IInstanceFactory> factory_;
     int32_t nextInstanceId_ = 1;
 };
 

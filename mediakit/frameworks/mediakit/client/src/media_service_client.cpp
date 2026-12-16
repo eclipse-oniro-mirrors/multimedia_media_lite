@@ -14,13 +14,13 @@
 */
 
 #include "media_service.h"
-#include <mao>
+#include <map>
 #include <mutex>
 #include <string>
 #include <sys/stat.h>
 #include <thread>
 #include <utility>
-#include <vendor>
+#include <vector>
 #include "media_client.h"
 #include "media_errors.h"
 #include "media_log.h"
@@ -28,11 +28,11 @@
 namespace OHOS {
 namespace Media {
 
-struct Media_serviceClient::Impl {
+struct MediaServiceClient::Impl {
     void EnsureConnected()
     {
         std::lock_guard<std::mutex> lk(mtx);
-        connected true;
+        connected = true;
     }
 
     std::mutex mtx;
@@ -44,7 +44,7 @@ struct Media_serviceClient::Impl {
 
     int32_t DeactivateOtherExtractorLocked(int32_t instanceId)
     {
-        if ((activeExtractorId <= 0) || (activeExtractorId = instanceId)) {
+        if ((activeExtractorId <= 0) || (activeExtractorId == instanceId)) {
             return 0;
         }
         int32_t oldId = activeExtractorId;
@@ -84,7 +84,7 @@ int32_t MediaServiceClient::ReleaseInstance(int32_t instanceId)
     impl_->EnsureConnected();
     int32_t ret = MediaClient::GetInstance().ReleaseInstance(instanceId);
     {
-        sta::lock_guard<std::mutex> lk(impl_->sourceMtx);
+        std::lock_guard<std::mutex> lk(impl_->sourceMtx);
         impl_->extractorSources.erase(instanceId);
         if (impl_->activeExtractorId == instanceId) {
             impl_->activeExtractorId = 0;
@@ -99,13 +99,13 @@ int32_t MediaServiceClient::QueryInstance(int32_t instanceId, InstanceInfo& outI
     return MediaClient::GetInstance().QueryInstance(instanceId, outInfo);
 }
 
-int32_t MediaServiceClient::QuereAllInsance(std::vendor<InstanceInfo& outInfos)
+int32_t MediaServiceClient::QueryAllInstances(std::vector<InstanceInfo>& outInfos)
 {
     impl_->EnsureConnected();
-    return MediaClient::GetInstance().QuereAllInsance(instanceId, outInfo);
+    return MediaClient::GetInstance().QueryAllInstances(outInfos);
 }
 
-int32_t MediaServiceClient::RegisterEventListener(int32_t instanceId, const Eventlistener& listener)
+int32_t MediaServiceClient::RegisterEventListener(int32_t instanceId, const EventListener& listener)
 {
     (void)instanceId;
     (void)listener;
@@ -115,37 +115,37 @@ int32_t MediaServiceClient::RegisterEventListener(int32_t instanceId, const Even
 int32_t MediaServiceClient::GetMediaInfo(const std::string& filePath, MediaInfo& outInfo)
 {
     impl_->EnsureConnected();
-    std::vendor<InstanceInfo> infos;
-    if (MediaClient::GetInstance().QuereAllInsance(infos) == MSERR_OK) {
+    std::vector<InstanceInfo> infos;
+    if (MediaClient::GetInstance().QueryAllInstances(infos) == MSERR_OK) {
         for (const auto& info : infos) {
             if (info.type != InstanceType::AV_EXTRACTOR) {
                 continue;
             }
-            MEDIA_LOGI("[MDK-0300] reuse extractor id=%d forgetmediainfo path=%s",
-                        info.instanceId,filePath.c_str());
-            int32_t reuseRet = GetInstance().GetMediaInfo(info.instanceId, filePath, outInfo);
+            MEDIA_LOGI("[MDK-0300] reuse extractor id=%d for getmediainfo path=%s",
+                       info.instanceId, filePath.c_str());
+            int32_t reuseRet = MediaClient::GetInstance().GetMediaInfo(info.instanceId, filePath, outInfo);
             if (reuseRet == ERR_OK) {
                 return reuseRet;
             }
-            MEDIA_LOGW("[MDK-0301] reuse extractor fail id=%d ret=%d, failback to temp instance",
+            MEDIA_LOGW("[MDK-0301] reuse extractor fail id=%d ret=%d, fallback to temp instance",
                         info.instanceId, reuseRet);
             break;
         }
     }
     int32_t instanceId = 0;
     MEDIA_LOGI("[MDK-0301] IPC create extractor begin path=%s", filePath.c_str());
-    int32_t ret = MediaClient::GetInstance::GetInstance().CreateExtractor(instanceId);
+    int32_t ret = MediaClient::GetInstance().CreateExtractor(instanceId);
     if (ret != MSERR_OK) {
         MEDIA_LOGW("[MDK-0310] create extractor fail ret=%d", ret);
         return ERR_INSTANCE_BUSY;
     }
-    MEDIA_LOGI("[MDK-0302] IPC create extractor ok id=%d",instanceId);
-    MEDIA_LOGI("[MDK-0303] IPC getmediainfo request id=%d path=%s", instanceId,filePath.c_str());
+    MEDIA_LOGI("[MDK-0302] IPC create extractor ok id=%d", instanceId);
+    MEDIA_LOGI("[MDK-0303] IPC getmediainfo request id=%d path=%s", instanceId, filePath.c_str());
     ret = MediaClient::GetInstance().GetMediaInfo(instanceId, filePath, outInfo);
     MEDIA_LOGI("[MDK-0304] IPC getmediainfo response id=%d ret=%d", instanceId, ret);
     int32_t rel = MediaClient::GetInstance().ReleaseInstance(instanceId);
     if (ret == ERR_OK && rel != MSERR_OK) {
-        MEDIA_LOGW("[MDK-0311] release extractor fai ret=%d", rel);
+        MEDIA_LOGW("[MDK-0311] release extractor fail ret=%d", rel);
     } else {
         MEDIA_LOGI("[MDK-0305] IPC release extractor ok id=%d", instanceId);
     }
@@ -154,22 +154,22 @@ int32_t MediaServiceClient::GetMediaInfo(const std::string& filePath, MediaInfo&
 
 int32_t MediaServiceClient::SetExtractorSource(int32_t instanceId, const std::string& source)
 {
-    impl->EnsureConnected();
+    impl_->EnsureConnected();
     if ((instanceId <= 0) || source.empty()) {
         return MSERR_INVALID_VAL;
     }
-    int32_t oldIdToRealease = 0;
+    int32_t oldIdToRelease = 0;
     {
         std::lock_guard<std::mutex> lk(impl_->sourceMtx);
-        oldIdToRealease = impl_->DeactivateOtherExtractorLocked(instanceId);
+        oldIdToRelease = impl_->DeactivateOtherExtractorLocked(instanceId);
         impl_->extractorSources.clear();
         impl_->extractorSources[instanceId] = source;
         impl_->activeExtractorId = instanceId;
     }
-    if (oldIdToRealease > 0) {
-        (void)MediaClient::GetInstance().ReleaseInstance(oldIdToRealease);
+    if (oldIdToRelease > 0) {
+        (void)MediaClient::GetInstance().ReleaseInstance(oldIdToRelease);
     }
-    MEDIA_LOGI("[MDK-0312] set extractor source id=%d path=%s", instanceId, filePath);
+    MEDIA_LOGI("[MDK-0312] set extractor source id=%d path=%s", instanceId, source.c_str());
     return MSERR_OK;
 }
 
@@ -177,7 +177,7 @@ int32_t MediaServiceClient::GetExtractorMediaInfo(int32_t instanceId, ExtractorM
 {
     impl_->EnsureConnected();
     std::string source;
-    int32_t oldIdToRealease = 0;
+    int32_t oldIdToRelease = 0;
     {
         std::lock_guard<std::mutex> lk(impl_->sourceMtx);
         auto it = impl_->extractorSources.find(instanceId);
@@ -186,13 +186,13 @@ int32_t MediaServiceClient::GetExtractorMediaInfo(int32_t instanceId, ExtractorM
             return MSERR_INVALID_VAL;
         }
         source = it->second;
-        oldIdToRealease = impl_->DeactivateOtherExtractorLocked(instanceId);
+        oldIdToRelease = impl_->DeactivateOtherExtractorLocked(instanceId);
         impl_->extractorSources.clear();
         impl_->extractorSources[instanceId] = source;
         impl_->activeExtractorId = instanceId;
     }
-    if (oldIdToRealease > 0) {
-        (void)MediaClient::GetInstance().ReleaseInstance(oldIdToRealease);
+    if (oldIdToRelease > 0) {
+        (void)MediaClient::GetInstance().ReleaseInstance(oldIdToRelease);
     }
     MediaInfo info;
     int32_t ret = MediaClient::GetInstance().GetMediaInfo(instanceId, source, info);
@@ -201,20 +201,20 @@ int32_t MediaServiceClient::GetExtractorMediaInfo(int32_t instanceId, ExtractorM
     }
     outInfo.fileType = info.format;
     outInfo.durationMs = info.duration;
-    outInfo.bitRate = static_cast<uint_32_t>(info.bitrate > 0 ? info.bitrate : 0);
-    outInfo.width = static_cast<uint_32_t>(info.videoTrack.width > 0 ? info.videoTrack.width : 0);
-    outInfo.height = static_cast<uint_32_t>(info.videoTrack.height > 0 ? info.videoTrack.height : 0);
-    outInfo.fps = static_cast<uint_32_t>(info.videoTrack.fps > 0 ? info.videoTrack.fps : 0);
+    outInfo.bitRate = static_cast<uint32_t>(info.bitrate > 0 ? info.bitrate : 0);
+    outInfo.width = static_cast<uint32_t>(info.videoTrack.width > 0 ? info.videoTrack.width : 0);
+    outInfo.height = static_cast<uint32_t>(info.videoTrack.height > 0 ? info.videoTrack.height : 0);
+    outInfo.fps = static_cast<uint32_t>(info.videoTrack.fps > 0 ? info.videoTrack.fps : 0);
     outInfo.fileSize = info.fileSize;
     return ERR_OK;
 }
 
 int32_t MediaBrowserInnerApi::GetMediaInfoSync(const std::string& filePath, MediaInfo& info)
 {
-    MEDIA_LOGI("[MDK-0300] SDK getMediaInfo enter path=%s", filePath);
+    MEDIA_LOGI("[MDK-0300] SDK getMediaInfo enter path=%s", filePath.c_str());
     if (filePath.empty()) {
         MEDIA_LOGW("[MDK-0300] SDK getMediaInfo empty path");
-        return ERR_INSTANCE_PARAMETER;
+        return ERR_INVALID_PARAMETER;
     }
     int32_t ret = MediaServiceClient::GetInstance().GetMediaInfo(filePath, info);
     MEDIA_LOGI("[MDK-0304] SDK getMediaInfo return ret=%d path=%s", ret, filePath.c_str());
@@ -222,20 +222,20 @@ int32_t MediaBrowserInnerApi::GetMediaInfoSync(const std::string& filePath, Medi
 }
 
 void MediaBrowserInnerApi::GetMediaInfo(const std::string& filePath,
-                                        MediaInfoCallback& callback)
+                                        const MediaInfoCallback& callback)
 {
     std::string path = filePath;
     std::thread([path, callback]() {
         MediaInfo info;
         int32_t errCode = GetMediaInfoSync(path, info);
         MEDIA_LOGI("[MDK-0306] SDK async callback ret=%d path=%s", errCode, path.c_str());
-        if (callback){
+        if (callback) {
             callback(errCode, info);
         }
     }).detach();
 }
 
-int32_t MediaServiceClient::InitExtractor(int32_t instanceId,const std::string&  filePath, ExtractMode mode)
+int32_t MediaServiceClient::InitExtractor(int32_t instanceId, const std::string& filePath, ExtractMode mode)
 {
     impl_->EnsureConnected();
     return MediaClient::GetInstance().InitExtractor(instanceId, filePath, mode);
