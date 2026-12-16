@@ -120,7 +120,7 @@ int32_t MediaClient::SendAndWaitPayload(int32_t msgId, int32_t instanceId,
     req.requestId = nextRequestId_.fetch_add(1);
     req.instanceId = instanceId;
     req.senderUid = 0;
-    req.payload =payload;
+    req.payload = payload;
 
     MEDIA_LOGI("[MDK-0304] client send, msgId=%d req=%d inst=%d",
                msgId, req.requestId, instanceId);
