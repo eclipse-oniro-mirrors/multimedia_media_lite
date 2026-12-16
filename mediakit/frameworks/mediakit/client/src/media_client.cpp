@@ -17,13 +17,13 @@
 #include <chrono>
 #include <cstdio>
 #include <thread>
-#include "media_erros.h"
+#include "media_errors.h"
 #include "media_info_serde.h"
 #include "media_log.h"
-#if defined(MEDIA_LITE_SINGLE_PROCEESS) && (MEDIA_LITE_SINGLE_PROCEESS == 1)   
-#include "intra_proc _messagenger.h"
+#if defined(MEDIA_LITE_SINGLE_PROCESS) && (MEDIA_LITE_SINGLE_PROCESS == 1)   
+#include "intra_proc_messenger.h"
 #else
-#include "ipc_messagenger.h"
+#include "ipc_messenger.h"
 #endif
 
 namespace OHOS {
@@ -35,35 +35,35 @@ namespace {
 constexpr int32_t EXTRACT_WAIT_TIMEOUT_MS = 2000;
 
 
-bool ReadPayloadI32(const std::vector<uint8_t>& payload, size_t& pos, int32_t out)
+bool ReadPayloadI32(const std::vector<uint8_t>& payload, size_t& pos, int32_t& out)
 {
     if (pos + sizeof(int32_t) > payload.size()) {
         return false;
     }
     uint32_t v = 0;
     for (size_t i = 0; i < sizeof(v); ++i) {
-        v |= static_cast<uint32_t> (payload[pos + i]) << (8U * i);
+        v |= static_cast<uint32_t>(payload[pos + i]) << (8U * i);
     }
     out = static_cast<int32_t>(v);
     pos += sizeof(v);
     return true;
 }
 
-bool ReadPayloadI64(const std::vector<uint8_t>& payload, size_t& pos, int64_t out)
+bool ReadPayloadI64(const std::vector<uint8_t>& payload, size_t& pos, int64_t& out)
 {
     if (pos + sizeof(int64_t) > payload.size()) {
         return false;
     }
     uint64_t v = 0;
     for (size_t i = 0; i < sizeof(v); ++i) {
-        v |= static_cast<uint64_t> (payload[pos + i]) << (8U * i);
+        v |= static_cast<uint64_t>(payload[pos + i]) << (8U * i);
     }
     out = static_cast<int64_t>(v);
     pos += sizeof(v);
     return true;
 }
 
-bool ReadPaylioadStr(const std::vector<uint8_t>& payload, size_t& pos, std::string& out)
+bool ReadPayloadStr(const std::vector<uint8_t>& payload, size_t& pos, std::string& out)
 {
     int32_t len = 0;
     if (!ReadPayloadI32(payload, pos, len) || len < 0 ||
@@ -120,38 +120,38 @@ int32_t MediaClient::SendAndWaitPayload(int32_t msgId, int32_t instanceId,
     req.requestId = nextRequestId_.fetch_add(1);
     req.instanceId = instanceId;
     req.senderUid = 0;
-    req.payload =payload;
+    req.payload = payload;
 
-    MEDIA_LOGI("[MDK_0300] client send, msgId=%d req=%d inst=%d",
-               msgId, req.requestId,instanceId);
+    MEDIA_LOGI("[MDK-0304] client send, msgId=%d req=%d inst=%d",
+               msgId, req.requestId, instanceId);
     int32_t ret = messenger_->Send(req);
     if (ret != MSERR_OK) {
-        MEDIA_LOGE("[MDK-0306] client send fail, msgId=%d req=%d ret=%d", msgId, ret);
+        MEDIA_LOGE("[MDK-0305] client send fail, msgId=%d ret=%d", msgId, ret);
         return ret;
     }
     int32_t waitRet = WaitResponse(req, resp, timeoutMs);
     MEDIA_LOGI("[MDK-0306] client recv, req=%d ret=%d result=%d",
-                req.requestId, waitRet, resp, resp.result);
+                req.requestId, waitRet, resp.result);
     return waitRet;
 }
 
 int32_t MediaClient::WaitResponse(const MessageParcel& req, MessageParcel& resp, int32_t timeoutMs)
 {
-#if defined(MEDIA_LITE_SINGLE_PROCEESS) && (MEDIA_LITE_SINGLE_PROCEESS == 1)
+#if defined(MEDIA_LITE_SINGLE_PROCESS) && (MEDIA_LITE_SINGLE_PROCESS == 1)
     return WaitIntraProc(req, resp, timeoutMs);
 #else
     return WaitIpc(req, resp, timeoutMs);
 #endif
 }
 
-#if defined(MEDIA_LITE_SINGLE_PROCEESS) && (MEDIA_LITE_SINGLE_PROCEESS == 1)
+#if defined(MEDIA_LITE_SINGLE_PROCESS) && (MEDIA_LITE_SINGLE_PROCESS == 1)
 
 
 int32_t MediaClient::WaitIntraProc(const MessageParcel& req, MessageParcel& resp, int32_t timeoutMs)
 {
-    auto intra = std::static_pointer_cast<IntraProMessenger>(messenger_);
+    auto intra = std::static_pointer_cast<IntraProcMessenger>(messenger_);
     if (intra == nullptr) {
-        MEDIA_LOGE("[MDK-0301] client unknown messenger type");
+        MEDIA_LOGE("[MDK-0303] client unknown messenger type");
         return MSERR_IPC_FAIL;
     }
     auto deadline = std::chrono::steady_clock::now() +
@@ -159,9 +159,9 @@ int32_t MediaClient::WaitIntraProc(const MessageParcel& req, MessageParcel& resp
     while (true) {
         int32_t remainMs = static_cast<int32_t>(
             std::chrono::duration_cast<std::chrono::milliseconds>(
-                deadline - std::chrono::steady_clock::now().count());
+                deadline - std::chrono::steady_clock::now()).count());
         if (remainMs <= 0) {
-            MEDIA_LOGE("[MDK-0301] client wait timeout req=%d".req.requestId);
+            MEDIA_LOGE("[MDK-0301] client wait timeout req=%d", req.requestId);
             return MSERR_IPC_FAIL;
         }
         MessageParcel tmp;
@@ -190,7 +190,7 @@ int32_t MediaClient::WaitIpc(const MessageParcel& req, MessageParcel& resp, int3
 
 int32_t MediaClient::WaitIpc(const MessageParcel& req, MessageParcel& resp, int32_t timeoutMs)
 {
-    auto ipc = std::static_pointer_cast<IntraProMessenger>(messenger_);
+    auto ipc = std::static_pointer_cast<IpcMessenger>(messenger_);
     if (ipc == nullptr) {
         MEDIA_LOGE("[MDK-0303] client unknown messenger type");
         return MSERR_IPC_FAIL;
@@ -204,7 +204,7 @@ int32_t MediaClient::WaitIpc(const MessageParcel& req, MessageParcel& resp, int3
     }
     resp = pending_[req.requestId];
     pending_.erase(req.requestId);
-    return req.result;
+    return resp.result;
 }
 
 int32_t MediaClient::WaitIntraProc(const MessageParcel& req, MessageParcel& resp, int32_t timeoutMs)
@@ -226,7 +226,7 @@ int32_t MediaClient::CreatePlayer(int32_t& outInstanceId)
     if (ret == MSERR_OK) {
         outInstanceId = resp.instanceId;
     }
-    MEDIA_LOGE("[MDK-0307] CreatePlayer ret=%d id=%d", ret, (ret == MSERR_OK) ? outInstanceId : 0);
+    MEDIA_LOGI("[MDK-0307] CreatePlayer ret=%d id=%d", ret, (ret == MSERR_OK) ? outInstanceId : 0);
     return ret; 
 }
 
@@ -237,25 +237,25 @@ int32_t MediaClient::CreateRecorder(int32_t& outInstanceId)
     if (ret == MSERR_OK) {
         outInstanceId = resp.instanceId;
     }
-    MEDIA_LOGE("[MDK-0308] CreateRecorder ret=%d id=%d", ret, (ret == MSERR_OK) ? outInstanceId : 0);
+    MEDIA_LOGI("[MDK-0308] CreateRecorder ret=%d id=%d", ret, (ret == MSERR_OK) ? outInstanceId : 0);
     return ret; 
 }
 
-int32_t MediaClient::CreateEXtractor(int32_t& outInstanceId)
+int32_t MediaClient::CreateExtractor(int32_t& outInstanceId)
 {
     MessageParcel resp;
-    int32_t ret = SendAndWait(MSG_CREATE_INSTANCE, static_cast<int32_t>(InstanceType::AV_EXtractor), resp);
+    int32_t ret = SendAndWait(MSG_CREATE_INSTANCE, static_cast<int32_t>(InstanceType::AV_EXTRACTOR), resp);
     if (ret == MSERR_OK) {
         outInstanceId = resp.instanceId;
     }
-    MEDIA_LOGE("[MDK-0308] CreateExtractor ret=%d id=%d", ret, (ret == MSERR_OK) ? outInstanceId : 0);
+    MEDIA_LOGI("[MDK-0309] CreateExtractor ret=%d id=%d", ret, (ret == MSERR_OK) ? outInstanceId : 0);
     return ret; 
 }
 
 int32_t MediaClient::ReleaseInstance(int32_t instanceId)
 {
     MessageParcel resp;
-    int32_t ret = SendAndWait(MSG_CREATE_INSTANCE, instanceId, resp);
+    int32_t ret = SendAndWait(MSG_RELEASE_INSTANCE, instanceId, resp);
     return ret;
 }
 
@@ -263,11 +263,11 @@ int32_t MediaClient::GetMediaInfo(int32_t instanceId, const std::string& filePat
 {
 
     std::vector<uint8_t> payload;
-    uint32_t pathLen =static_cast<uint32_t>(filePath.size());
+    uint32_t pathLen = static_cast<uint32_t>(filePath.size());
     for (int i = 0; i < 4; ++i) {
         payload.push_back(static_cast<uint8_t>((pathLen >> (i * 8)) & 0xFF));
     }
-    payload.insert(payload.end(),filePath.begin(), filePath.end());
+    payload.insert(payload.end(), filePath.begin(), filePath.end());
 
     MessageParcel resp;
     int32_t ret = SendAndWait(MSG_GET_MEDIA_INFO, instanceId, resp, payload);
@@ -276,8 +276,8 @@ int32_t MediaClient::GetMediaInfo(int32_t instanceId, const std::string& filePat
     }
 
     if (!DeserializeMediaInfo(resp.payload.data(), resp.payload.size(), outInfo)) {
-        MEDIA_LOGE("[MDK-0302] decode media info fail reqId=%d", req.instanceId);
-        return ERR_FILE_CORRUPTED:
+        MEDIA_LOGE("[MDK-0302] decode media info fail reqId=%d", resp.requestId);
+        return ERR_FILE_CORRUPTED;
     }
     return ERR_OK;
 }
@@ -286,7 +286,7 @@ int32_t MediaClient::QueryInstance(int32_t instanceId, InstanceInfo& outInfo)
 {
     MessageParcel resp;
     int32_t ret = SendAndWait(MSG_QUERY_INSTANCE, instanceId, resp);
-    MEDIA_LOGE("[MDK-0311] QueryInstance id=%d ret=%d", instanceId, ret);
+    MEDIA_LOGI("[MDK-0311] QueryInstance id=%d ret=%d", instanceId, ret);
     if (ret == MSERR_OK) {
         outInfo.instanceId = resp.instanceId;
         outInfo.ownerUid = std::to_string(resp.senderUid);
@@ -308,17 +308,17 @@ int32_t MediaClient::QueryInstance(int32_t instanceId, InstanceInfo& outInfo)
 int32_t MediaClient::QueryAllInstances(std::vector<InstanceInfo>& outInfos)
 {
     MessageParcel resp;
-    int32_t ret = SendAndWait(MSG_QUERY_All, 0, resp);
-    MEDIA_LOGE("[MDK-0312] QueryAllInstances ret=%d", ret);
+    int32_t ret = SendAndWait(MSG_QUERY_ALL, 0, resp);
+    MEDIA_LOGI("[MDK-0312] QueryAllInstances ret=%d", ret);
     if (ret == MSERR_OK) {
         outInfos.clear();
         size_t pos = 0;
-        size_t count = 0;
+        int32_t count = 0;
         if (!ReadPayloadI32(resp.payload, pos, count)) {
             return ret;
         }
         outInfos.reserve(static_cast<size_t>(count));
-        for (int i = 0; i < count; i++) {
+        for (int32_t i = 0; i < count; i++) {
             InstanceInfo info;
             int32_t type = 0;
             int32_t state = 0;
@@ -332,14 +332,14 @@ int32_t MediaClient::QueryAllInstances(std::vector<InstanceInfo>& outInfos)
             info.type = static_cast<InstanceType>(type);
             info.state = state;
             info.isBackground = (bg != 0);
-            ReadPaylioadStr(resp.payload, pos, info.ownerUid);
+            ReadPayloadStr(resp.payload, pos, info.ownerUid);
             outInfos.push_back(std::move(info));
         }
     }
     return ret;
 }
 
-int32_t MediaClient::InitExtractor(int32_t instanceId, const std::string&filePath, ExtractMode mode)
+int32_t MediaClient::InitExtractor(int32_t instanceId, const std::string& filePath, ExtractMode mode)
 {
     std::vector<uint8_t> payload;
     auto appendI32 = [&payload](int32_t v) {
@@ -351,19 +351,19 @@ int32_t MediaClient::InitExtractor(int32_t instanceId, const std::string&filePat
     appendI32(static_cast<int32_t>(mode));
     MessageParcel resp;
     int32_t ret = SendAndWaitPayload(MSG_EXTRACTOR_INIT, instanceId, payload, resp);
-    MEDIA_LOGE("[MDK-0313] InitExtractor id=%d ret=%d", instanceId, ret);
+    MEDIA_LOGI("[MDK-0313] InitExtractor id=%d ret=%d", instanceId, ret);
     return ret == MSERR_OK ? resp.result : ret;
 }
 
-int32_t MediaClient::ExtractorThumbnail(int32_t instanceId, int64_t timePointMs, BufferInfo& outBufferInfo)
+int32_t MediaClient::ExtractThumbnail(int32_t instanceId, int64_t timePointMs, BufferInfo& outBufferInfo)
 {
     std::vector<uint8_t> payload;
     const uint8_t* p = reinterpret_cast<const uint8_t*>(&timePointMs);
-    payload.insert(payload.end(), p, p + sizeof(timeoutMs));
+    payload.insert(payload.end(), p, p + sizeof(timePointMs));
     MessageParcel resp;
     int32_t ret = SendAndWaitPayload(MSG_EXTRACT_THUMBNAIL, instanceId, payload, resp,
                                      EXTRACT_WAIT_TIMEOUT_MS);
-    MEDIA_LOGE("[MDK-0314] ExtractThumbnail id=%d ret=%d", instanceId, ret);
+    MEDIA_LOGI("[MDK-0314] ExtractThumbnail id=%d ret=%d", instanceId, ret);
     if (ret != MSERR_OK || resp.result != MSERR_OK) {
         return ret == MSERR_OK ? resp.result : ret;
     }
@@ -376,8 +376,8 @@ int32_t MediaClient::ExtractorThumbnail(int32_t instanceId, int64_t timePointMs,
     int64_t virAddr = 0;
     int64_t phyAddr = 0;
     if (!ReadPayloadI32(resp.payload, pos, width) || !ReadPayloadI32(resp.payload, pos, height) ||
-        !ReadPayloadI32(resp.payload, pos, stride) || !ReadPayloadI32(resp.payload, pos, info.mode) ||
-        !ReadPayloadI32(resp.payload, pos, info.uvOffset) ||
+        !ReadPayloadI32(resp.payload, pos, stride) || !ReadPayloadI32(resp.payload, pos, mode) ||
+        !ReadPayloadI32(resp.payload, pos, uvOffset) ||
         !ReadPayloadI64(resp.payload, pos, virAddr) || !ReadPayloadI64(resp.payload, pos, phyAddr)) {
             return MSERR_IPC_FAIL;
     }
@@ -386,7 +386,7 @@ int32_t MediaClient::ExtractorThumbnail(int32_t instanceId, int64_t timePointMs,
     outBufferInfo.height = static_cast<uint16_t>(height);
     outBufferInfo.stride = static_cast<uint32_t>(stride);
     outBufferInfo.mode = static_cast<ColorMode>(mode);
-    outBufferInfo.uvOffset = static_cast<uint32_t>(uvOffset);
+    outBufferInfo.offset = static_cast<uint32_t>(uvOffset);
 
     outBufferInfo.virAddr = reinterpret_cast<void*>(static_cast<uintptr_t>(virAddr));
     outBufferInfo.phyAddr = reinterpret_cast<void*>(static_cast<uintptr_t>(phyAddr));

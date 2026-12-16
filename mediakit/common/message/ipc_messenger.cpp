@@ -61,7 +61,7 @@ ssize_t WriteAll(int fd, const void* buf, size_t len)
 
 ssize_t ReadAll(int fd, void* buf, size_t len)
 {
-    uint8_t* p = static_cast<uint8_t*>(buf)；
+    uint8_t* p = static_cast<uint8_t*>(buf);
     size_t done = 0;
     while (done < len) {
         ssize_t n = read(fd, p + done, len - done);
@@ -143,7 +143,7 @@ void IpcMessenger::Shutdown()
         close(socketFd_);
         socketFd_ = -1;
     }
-    if (wasRunning && reader_joinable()) {
+    if (wasRunning && reader_.joinable()) {
         reader_.join();
     }
 }
@@ -153,29 +153,29 @@ void IpcMessenger::ReaderLoop()
     while (running_) {
         FrameHeader hdr;
         ssize_t n = ReadAll(socketFd_, &hdr, sizeof(hdr));
-        if (n < 0) {
-            MEDIA_LOGW("[MDK-0224] ipc reader exit, n=%d",static_cast<int32_t>(n));
+        if (n <= 0) {
+            MEDIA_LOGW("[MDK-0224] ipc reader exit, n=%d", static_cast<int32_t>(n));
             break;
         }
         uint32_t magic = ntohl(hdr.magic);
         if (magic != FRAME_MAGIC) {
-            MEDIA_LOGE("[MDK-0224] ipc bad frame magic=0x%08x", magic);
+            MEDIA_LOGE("[MDK-0225] ipc bad frame magic=0x%08x", magic);
             continue;
         }
         MessageParcel msg;
         msg.msgId = static_cast<int32_t>(ntohl(static_cast<uint32_t>(hdr.msgId)));
         msg.requestId = static_cast<int32_t>(ntohl(static_cast<uint32_t>(hdr.requestId)));
         msg.senderUid = static_cast<int32_t>(ntohl(static_cast<uint32_t>(hdr.senderUid)));
-        msg.instanceId= static_cast<int32_t>(ntohl(static_cast<uint32_t>(hdr.instanceId)));
+        msg.instanceId = static_cast<int32_t>(ntohl(static_cast<uint32_t>(hdr.instanceId)));
         msg.result = static_cast<int32_t>(ntohl(static_cast<uint32_t>(hdr.result)));
         uint32_t payloadLen = ntohl(hdr.payloadLen);
         if (payloadLen > 0) {
-            msg.payloadLen.resize(payloadLen);
+            msg.payload.resize(payloadLen);
             if (ReadAll(socketFd_, msg.payload.data(), payloadLen) !=
                 static_cast<ssize_t>(payloadLen)) {
-                    MEDIA_LOGE("[MDK-0224] ipc short payload");
-                    break;
-                }
+                MEDIA_LOGE("[MDK-0226] ipc short payload");
+                break;
+            }
         }
         IMessageReceiver* r = nullptr;
         {

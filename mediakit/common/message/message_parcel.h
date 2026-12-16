@@ -23,19 +23,19 @@ namespace OHOS {
 namespace Media {
 
 // Message id space. Number for log correlation.
-emun MediaMsgId : int32_t {
+enum MediaMsgId : int32_t {
     MSG_UNKNOWN         = 0,
     MSG_CREATE_INSTANCE = 1,
     MSG_RELEASE_INSTANCE = 2,
-    MSG_QUERY_INSTANCE = 3,
-    MSG_QUERY_ALL      = 4,
-    MSG_RGEISTER_EVENT = 5,
-    MSG_NOTIFY_EVENT   = 6,     // Service -> Client notification
-    MSG_HEARTBEAT      = 7,     // Client onDestroy heartbeat
-    MSG_GET_MEDIA_INFO = 8,     // 客户端 -> 守护进程：请求基本媒体属性
-    MSG_MEDIA_INFO_RESULT = 9,  // 守护进程 -> 客户端：承载 MediaInfo 或错误码的响应
-    MSG_EXTRACTOR_INIT =10,     // SR20260920846006:AVExtractor Init(filePath, mode)
-    MSG_EXTRACTOR_THUMBNAIL = 11, // SR20260920846006:ExtractorThumbnail(timePointMs)
+    MSG_QUERY_INSTANCE  = 3,
+    MSG_QUERY_ALL       = 4,
+    MSG_REGISTER_EVENT  = 5,
+    MSG_NOTIFY_EVENT    = 6,     // Service -> Client notification
+    MSG_HEARTBEAT       = 7,     // Client onDestroy heartbeat
+    MSG_GET_MEDIA_INFO  = 8,     // 客户端 -> 守护进程：请求基本媒体属性
+    MSG_MEDIA_INFO_RESULT = 9,   // 守护进程 -> 客户端：承载 MediaInfo 或错误码的响应
+    MSG_EXTRACTOR_INIT  = 10,      // SR20260920846006: AVExtractor Init(filePath, mode)
+    MSG_EXTRACT_THUMBNAIL = 11, // SR20260920846006: ExtractorThumbnail(timePointMs)
 };
 
 // Generic message envelope exchanged across the unified communication interface.

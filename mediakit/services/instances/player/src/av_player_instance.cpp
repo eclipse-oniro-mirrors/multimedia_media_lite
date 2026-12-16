@@ -33,7 +33,7 @@ AVPlayerInstance::~AVPlayerInstance()
 
 int32_t AVPlayerInstance::Start()
 {
-    MEDIA_LOGE("[MDK-0150] avplayer start id=%d", id_);
+    MEDIA_LOGI("[MDK-0150] avplayer start id=%d", id_);
     state_ = InstanceState::RUN;
     return MSERR_OK;
 }
@@ -43,12 +43,12 @@ int32_t AVPlayerInstance::Stop()
     if (state_ == InstanceState::RELEASED || state_ == InstanceState::STOPPED) {
         return MSERR_OK;
     }
-    MEDIA_LOGE("[MDK-0151] avplayer stop id=%d", id_);
+    MEDIA_LOGI("[MDK-0151] avplayer stop id=%d", id_);
     state_ = InstanceState::STOPPED;
     return MSERR_OK;
 }
 
-InstanceState AVPlayerInstance::GetInfo() const
+InstanceInfo AVPlayerInstance::GetInfo() const
 {
     InstanceInfo info;
     info.instanceId = id_;
