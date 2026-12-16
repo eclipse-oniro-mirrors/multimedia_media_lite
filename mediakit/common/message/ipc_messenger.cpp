@@ -61,7 +61,7 @@ ssize_t WriteAll(int fd, const void* buf, size_t len)
 
 ssize_t ReadAll(int fd, void* buf, size_t len)
 {
-    uint8_t* p = static_cast<uint8_t*>(buf)；
+    uint8_t* p = static_cast<uint8_t*>(buf);
     size_t done = 0;
     while (done < len) {
         ssize_t n = read(fd, p + done, len - done);
