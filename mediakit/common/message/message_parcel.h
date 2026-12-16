@@ -34,7 +34,7 @@ enum MediaMsgId : int32_t {
     MSG_HEARTBEAT       = 7,     // Client onDestroy heartbeat
     MSG_GET_MEDIA_INFO  = 8,     // 客户端 -> 守护进程：请求基本媒体属性
     MSG_MEDIA_INFO_RESULT = 9,   // 守护进程 -> 客户端：承载 MediaInfo 或错误码的响应
-    MSG_EXTRACTOR_INIT =10,      // SR20260920846006: AVExtractor Init(filePath, mode)
+    MSG_EXTRACTOR_INIT  = 10,      // SR20260920846006: AVExtractor Init(filePath, mode)
     MSG_EXTRACT_THUMBNAIL = 11, // SR20260920846006: ExtractorThumbnail(timePointMs)
 };
 
