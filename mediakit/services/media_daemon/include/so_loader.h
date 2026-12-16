@@ -45,7 +45,7 @@ private:
 
     std::mutex mtx_;
     std::map<std::string, Entry> entries_;
-}
+};
 
 } // namespace Media
 } // namespace OHOS

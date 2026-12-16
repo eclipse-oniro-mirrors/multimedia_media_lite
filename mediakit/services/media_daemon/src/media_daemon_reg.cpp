@@ -44,11 +44,11 @@ namespace Media {
 
 namespace {
 #if defined(MEDIA_LITE_SINGLE_PROCESS) && (MEDIA_LITE_SINGLE_PROCESS == 1)
-void BootstrapSinglrProcMessenger()
+void BootstrapSingleProcMessenger()
 {
     static auto pair = std::make_shared<IntraProcMessengerPair>();
     auto serviceEnd = pair->CreateServiceEnd();
-    auto clientEnd = pair->CreateClinetEnd();
+    auto clientEnd = pair->CreateClientEnd();
     MediaDaemon::GetInstance().SetMessenger(serviceEnd);
     MediaClient::GetInstance().SetMessenger(clientEnd);
 }
@@ -69,7 +69,7 @@ void MediaServiceReg()
     if (ret == MSERR_OK) {
         HAL_UartDebugPrintf("service self-test success ret=%d id=%d\r\n", ret, playerId);
         int32_t relRet = MediaServiceClient::GetInstance().ReleaseInstance(playerId);
-        HAL_UartDebugPrintf("service self-test release ret=%d\r\n", relRat):
+        HAL_UartDebugPrintf("service self-test release ret=%d\r\n", relRet);
     } else {
         HAL_UartDebugPrintf("service self-test failed ret=%d\r\n", ret);
     }

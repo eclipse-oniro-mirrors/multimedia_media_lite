@@ -34,16 +34,16 @@ struct OH_AVExtractor {
 };
 
 struct OH_AVFormat {
-    std::map<uint_32_t, std::string> stringValues;
-    std::map<uint_32_t, int64_t> intValues;
-    std::map<uint_32_t, OH_AVResolution> resolutionValues;
+    std::map<uint32_t, std::string> stringValues;
+    std::map<uint32_t, int64_t> intValues;
+    std::map<uint32_t, OH_AVResolution> resolutionValues;
 };
 
 extern "C" {
 
 OH_AVExtractor* OH_AVExtractorLite_Create(void)
 {
-    auto* extractor = new (std::nothrow)
+    auto* extractor = new (std::nothrow) OH_AVExtractor();
     if (extractor == nullptr) {
         return nullptr;
     }
@@ -59,12 +59,12 @@ OH_AVExtractor* OH_AVExtractorLite_Create(void)
     return extractor;
 }
 
-OH_AVErrCode OH_AVExtractorLite_Destory(OH_AVExtractor* extractor)
+OH_AVExtractor* OH_AVExtractorLite_Destroy(OH_AVExtractor* extractor)
 {
     if (extractor == nullptr) {
         return nullptr;
     }
-    MEDIA_LOGI("[MDK-0704] C AVExtractorLite destory id=%d", extractor->instanceId);
+    MEDIA_LOGI("[MDK-0704] C AVExtractorLite destroy id=%d", extractor->instanceId);
     (void)MediaServiceClient::GetInstance().ReleaseInstance(extractor->instanceId);
     delete extractor;
     return nullptr;
@@ -76,7 +76,7 @@ OH_AVErrCode OH_AVExtractorLite_SetSource(OH_AVExtractor* extractor, const char*
         return AV_ERR_INVALID_VAL;
     }
     extractor->uri = url;
-    MEDIA_LOGI("[MDK-0701] C AvExtractorLite setSource id=%d path=%s", extractor->instanceId, url);
+    MEDIA_LOGI("[MDK-0701] C AVExtractorLite setSource id=%d path=%s", extractor->instanceId, url);
     return AV_ERR_OK;
 }
 
@@ -94,7 +94,7 @@ OH_AVErrCode OH_AVExtractorLite_Reset(OH_AVExtractor* extractor)
         return AV_ERR_IO;
     }
     extractor->instanceId = newInstanceId;
-    MEDIA_LOGI("[MDK-0705] C AVExtractorLite reset newId=%d", newId);
+    MEDIA_LOGI("[MDK-0705] C AVExtractorLite reset newId=%d", newInstanceId);
     return AV_ERR_OK;
 }
 
@@ -105,36 +105,36 @@ OH_AVErrCode OH_AVExtractorLite_GetMediaBaseInfo(OH_AVExtractor* extractor, OH_A
     }
     MediaInfo info;
     MEDIA_LOGI("[MDK-0702] C AVExtractorLite getMediaBaseInfo enter id=%d path=%s",
-                extractor->instanceId, extractor->uri.c_str());
+               extractor->instanceId, extractor->uri.c_str());
     int32_t ret = MediaBrowserInnerApi::GetMediaInfoSync(extractor->uri, info);
-    MEDIA_LOGI("[MDK-0703] C AVExtractorLite getMediaBaseInfo done ret=%d", ret)；
+    MEDIA_LOGI("[MDK-0703] C AVExtractorLite getMediaBaseInfo done ret=%d", ret);
     if (ret != 0) {
         return AV_ERR_IO;
     }
     avMetadata->stringValues[AVMetadataItem_CommonMIMETypeKey] = info.format;
     avMetadata->intValues[AVMetadataItem_CommonMediaDurationKey] = info.duration;
-    avMetadata->intValues[avMetadataItem_CommonBitrateKey] = info.bitrate;
-    if (info.videoTrack.CodecType == CodecType::CODEC_TYPE_VIDEO) {
-        avMetadata->stringValues[avMetadataItem_VideoResolutionKey] =
-            std::to_string(info.videoTrack.width) + "x" = std::to_string(info.videoTrack.height);
-        avMetadata->resolutionValues[avMetadataItem_VideoResolutionKey] =
-            OH_AVResolution {info.videoTrack.width, info.videoTrack.height};
-        avMetadta->intValues[AVMetadataItem_VideoFrameRatekey] = info.videoTrack.fps;
-        avMetadata->stringValues[AVMetadataItem_VideoCodecnamekey] = info.videoTrack.codecName;
+    avMetadata->intValues[AVMetadataItem_CommonBitrateKey] = info.bitrate;
+    if (info.videoTrack.codecType == CodecType::CODEC_TYPE_VIDEO) {
+        avMetadata->stringValues[AVMetadataItem_VideoResolutionKey] =
+            std::to_string(info.videoTrack.width) + "x" + std::to_string(info.videoTrack.height);
+        avMetadata->resolutionValues[AVMetadataItem_VideoResolutionKey] =
+            OH_AVResolution { info.videoTrack.width, info.videoTrack.height };
+        avMetadata->intValues[AVMetadataItem_VideoFrameRateKey] = info.videoTrack.fps;
+        avMetadata->stringValues[AVMetadataItem_VideoCodecNameKey] = info.videoTrack.codecName;
     }
-    if(info.audioTrack.codecType == CodecTye::CODEC_TYPE_AUDIO) {
-        avMetadata->intValues[AVMetadataItem_AudioSamplerateKey] = info.audioTrack.sampleRate;
-        avMetadata->intValues[AVMetadataItem_AudioChannnelsKey] = info.audioTrack.channels;
+    if (info.audioTrack.codecType == CodecType::CODEC_TYPE_AUDIO) {
+        avMetadata->intValues[AVMetadataItem_AudioSampleRateKey] = info.audioTrack.sampleRate;
+        avMetadata->intValues[AVMetadataItem_AudioChannelsKey] = info.audioTrack.channels;
         avMetadata->stringValues[AVMetadataItem_AudioCodecNameKey] = info.audioTrack.codecName;
     }
     return AV_ERR_OK;
 }
 
-OH_AVErrCode OH_AVExtractorLite_getFrameByTime(OH_AVExtractor* extractor, int32_t timeMS,
+OH_AVErrCode OH_AVExtractorLite_GetFrameByTime(OH_AVExtractor* extractor, int32_t timeMs,
                                                 OH_PixelMapNative** pixelMap)
 {
     (void)extractor;
-    (void)timeMS;
+    (void)timeMs;
     (void)pixelMap;
     return AV_ERR_UNSUPPORTED;
 }
@@ -144,29 +144,30 @@ OH_AVFormat* OH_AVFormat_Create(void)
     return new (std::nothrow) OH_AVFormat();
 }
 
-void OH_AVFormat_Destory(OH_AVFormat* format)
+void OH_AVFormat_Destroy(OH_AVFormat* format)
 {
     delete format;
 }
 
-bool OH_AVFormat_SetStringValue(OH_AVFormat* format, uint_32_t key, const char* value)
+bool OH_AVFormat_SetStringValue(OH_AVFormat* format, uint32_t key, const char* value)
 {
     if (format == nullptr || value == nullptr) {
         return false;
     }
-    format->stringValues[Key] = value;
+    format->stringValues[key] = value;
     return true;
 }
 
-bool OH_AVFormat_SetInt64Value(OH_AVFormat* format, uint_32_t key, int64_t value){
-    if (format ==nullptr) {
+bool OH_AVFormat_SetInt64Value(OH_AVFormat* format, uint32_t key, int64_t value)
+{
+    if (format == nullptr) {
         return false;
     }
     format->intValues[key] = value;
     return true;
 }
 
-bool OH_AVFormat_GetStringValue(const OH_AVFormat* format, uint_32_t key, const char** value)
+bool OH_AVFormat_GetStringValue(const OH_AVFormat* format, uint32_t key, const char** value)
 {
     if (format == nullptr || value == nullptr) {
         return false;
@@ -180,9 +181,9 @@ bool OH_AVFormat_GetStringValue(const OH_AVFormat* format, uint_32_t key, const 
     return true;
 }
 
-bool OH_AVFormat_GetInt64Value(const OH_AVFormat* format, uint_32_t key, const char** value)
+bool OH_AVFormat_GetInt64Value(const OH_AVFormat* format, uint32_t key, int64_t* value)
 {
-    if (format == nullptr || value == nullptr){
+    if (format == nullptr || value == nullptr) {
         return false;
     }
     auto it = format->intValues.find(key);
@@ -194,7 +195,7 @@ bool OH_AVFormat_GetInt64Value(const OH_AVFormat* format, uint_32_t key, const c
 
 }
 
-bool OH_AVFormat_SetResolutionValue(const OH_AVFormat* format, uint_32_t key, OH_AVResolution value)
+bool OH_AVFormat_SetResolutionValue(OH_AVFormat* format, uint32_t key, OH_AVResolution value)
 {
     if (format == nullptr) {
         return false;
@@ -203,9 +204,9 @@ bool OH_AVFormat_SetResolutionValue(const OH_AVFormat* format, uint_32_t key, OH
     return true;
 }
 
-bool OH_AVFormat_GetResolutionValue(const OH_AVFormat* format, uint_32_t key, OH_AVResolution value)
+bool OH_AVFormat_GetResolutionValue(const OH_AVFormat* format, uint32_t key, OH_AVResolution* value)
 {
-    if (format == nullptr || value == nullptr){
+    if (format == nullptr || value == nullptr) {
         return false;
     }
     auto it = format->resolutionValues.find(key);

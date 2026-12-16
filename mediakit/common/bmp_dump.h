@@ -21,7 +21,7 @@
 #include "media_data_types.h"
 
 #ifndef MEDIA_BMP_DUMP_LOG
-#ifndef MEDIA_BMP_DUMP_LOG(...)
+#define MEDIA_BMP_DUMP_LOG(...) do { printf(__VA_ARGS__); } while (0)
 #endif
 
 namespace OHOS {

@@ -33,7 +33,7 @@
 #include <string>
 
 namespace OHOS {
-namespace Media{
+namespace Media {
 
 class AVExtractorInstance : public IInstance, private MediaThread {
 public:
@@ -43,14 +43,14 @@ public:
     int32_t Start() override;
     int32_t Stop() override;
     InstanceInfo GetInfo() const override;
-    bool isBackground() const override;
+    bool IsBackground() const override;
 
     void SetMode(ExtractMode mode);
 
     int32_t GetMediaInfo(const std::string& filePath, MediaInfo& outInfo);
 
     int32_t Init(const std::string& filePath, ExtractMode mode);
-    int32_t ExtractThumbnail(int64_t timePointMs, BufferInfo& BufferInfo);
+    int32_t ExtractThumbnail(int64_t timePointMs, BufferInfo& bufferInfo);
     void Deinit();
 
 private:
@@ -69,17 +69,17 @@ private:
     int32_t DoInit(const std::string& filePath, ExtractMode mode);
     int32_t DoExtractThumbnail(int64_t timePointMs, BufferInfo& bufferInfo);
     int32_t CheckInitRequest(const std::string& filePath, ExtractMode mode);
-    int32_t CheckExtractorRequest(int64_t timePointMs, int& probeChunks);
+    int32_t CheckExtractRequest(int64_t timePointMs, int& probeChunks);
 
     void AbortInitSession(std::shared_ptr<IDemuxer>& demuxer, std::shared_ptr<IDecoder>& decoder,
-                        int32_t ret, const std::string& filePath);
+                          int32_t ret, const std::string& filePath);
     
-    int32_t CreateDemuxSession(const std::string& filePath, std::shared_ptr<IDecoder>& demuxer,
-                           DemuxMediaInfo& info);
-    int32_t CreateDecodeSession(const DemuxMediaInfo& info, std::shared_ptr<IDecoder>& demuxer,
+    int32_t CreateDemuxSession(const std::string& filePath, std::shared_ptr<IDemuxer>& demuxer,
+                               DemuxMediaInfo& info);
+    int32_t CreateDecodeSession(const DemuxMediaInfo& info, std::shared_ptr<IDecoder>& decoder,
                                 std::shared_ptr<IImageSink>& sink);
-    int32_t RunThumbnailPipeline(int64_t timePointMs,BufferInfo& bufferInfo,
-                                std::shared_ptr<void>& frameOwner);
+    int32_t RunThumbnailPipeline(int64_t timePointMs, BufferInfo& bufferInfo,
+                                  std::shared_ptr<void>& frameOwner);
     int32_t LocateKeyFrame(int64_t timePointMs, Sample& sample);
     void HandleError(int32_t errCode);
     void DoDeinit();
@@ -87,7 +87,8 @@ private:
     int32_t EnsureWorkerStarted();
     void StopWorker();
 
-    bool class ExtractorState {
+    bool RunOnWorker(const std::function<void()>& task);
+    enum class ExtractorState {
         IDLE = 0,
         INITIALIZING = 1,
         READY = 2,
@@ -101,6 +102,8 @@ private:
     std::string ownerUid_;
     bool isBackground_;
 
+    std::atomic<InstanceState> state_;
+
     ExtractMode mode_ = ExtractMode::META_ONLY;
 
     std::unique_ptr<IMediaExtractor> mediaExtractor_;
@@ -109,8 +112,8 @@ private:
     bool hasCached_ = false;
     std::string cachedFilePath_;
 
-    std::shared_ptr<void> pending frameOwner_;
-    ExtractoreState extractorState_ = ExtractoreState::IDLE;
+    std::shared_ptr<void> pendingFrameOwner_;
+    ExtractorState extractorState_ = ExtractorState::IDLE;
     std::string filePath_;
     DemuxMediaInfo mediaInfo_{};
     std::shared_ptr<IDemuxer> demuxer_;
@@ -121,7 +124,7 @@ private:
     std::condition_variable taskCv_;
     std::deque<std::function<void()>> tasks_;
     bool threadUp_ = false;
-    bool Stopping_ = false;
+    bool stopping_ = false;
 };
 
 
