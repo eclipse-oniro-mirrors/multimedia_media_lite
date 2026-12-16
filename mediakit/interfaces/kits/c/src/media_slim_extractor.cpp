@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024-2025 Huawei Device Co., Ltd.
+ * Copyright (c) 2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -13,10 +13,10 @@
  * limitations under the License.
  */
 
-#include "media_slim_avextractor.h"         // DAPI 公共类型
-#include "av_extractor_lite.h" // DAPI 声明（待补充，签名以本文件为准）
-#include "media_log.h"                    // 依赖 include_dirs 含 mediakit/common/message
-#include "media_service.h"                       // 依赖 include_dirs 含 interfaces/innerkits
+#include "media_slim_avextractor.h"
+#include "av_extractor_lite.h"
+#include "media_log.h"
+#include "media_service.h"
 #include <map>
 #include <new>
 #include <string>
@@ -46,10 +46,9 @@ struct FormatValue {
     MediaSlimResolution resolution { 0, 0 };
 };
 
-MediaSlimErrorCode MapOhError(OH_AVEerrCode code)
+MediaSlimErrorCode MapOhError(OH_AVErrCode code)
 {
-    switch (code)
-    {
+    switch (code) {
         case AV_ERR_OK:
             return MEDIA_SLIM_AVERR_OK;
         case AV_ERR_INVALID_VAL:
@@ -67,12 +66,11 @@ MediaSlimErrorCode MapOhError(OH_AVEerrCode code)
 
 MediaSlimErrorCode MapMediaInfoError(int32_t ret)
 {
-    switch (code)
-    {
+    switch (ret) {
         case 0:
             return MEDIA_SLIM_AVERR_OK;
         case 5400101:
-            return MEDIA_SLIM_AVERR_NOT_FOUND;
+            return MEDIA_SLIM_AVERR_ASSET_NOT_FOUND;
         case 5400102:
             return MEDIA_SLIM_AVERR_UNSUPPORTED_FORMAT;
         case 5400103:
@@ -87,6 +85,8 @@ MediaSlimErrorCode MapMediaInfoError(int32_t ret)
             return MEDIA_SLIM_AVERR_SERVICE_ABNORMAL;
     }
 }
+
+} // namespace
 
 struct MediaSlim_Format {
     std::map<std::string, FormatValue> items;
@@ -121,6 +121,8 @@ const char *MediaSlim_GetErrorCodeString(MediaSlimErrorCode code)
             return "network failed";
         case MEDIA_SLIM_AVERR_ASSET_ACCESS_DENIED:
             return "asset access denied";
+        case MEDIA_SLIM_AVERR_UNSUPPORTED_FORMAT:
+            return "unsupported media format";
         default:
             return "unknown";
     }
@@ -174,7 +176,7 @@ MediaSlimErrorCode MediaSlim_FormatSetDouble(MediaSlim_Format *format, const cha
 
 MediaSlimErrorCode MediaSlim_FormatSetString(MediaSlim_Format *format, const char *key, const char *value)
 {
-    if (format == nullptr || key == nullptr) {
+    if (format == nullptr || key == nullptr || value == nullptr) {
         return MEDIA_SLIM_AVERR_INVALID_PARAM;
     }
     FormatValue item;
@@ -217,7 +219,7 @@ MediaSlimErrorCode MediaSlim_FormatSetResolution(MediaSlim_Format *format, const
     return MEDIA_SLIM_AVERR_OK;
 }
 
-MediaSlimErrorCode MediaSlim_FormatGetInt32(MediaSlim_Format *format, const char *key, int32_t *value)
+MediaSlimErrorCode MediaSlim_FormatGetInt32(const MediaSlim_Format *format, const char *key, int32_t *value)
 {
     if (format == nullptr || key == nullptr || value == nullptr) {
         return MEDIA_SLIM_AVERR_INVALID_PARAM;
@@ -230,7 +232,7 @@ MediaSlimErrorCode MediaSlim_FormatGetInt32(MediaSlim_Format *format, const char
     return MEDIA_SLIM_AVERR_OK;
 }
 
-MediaSlimErrorCode MediaSlim_FormatGetInt64(MediaSlim_Format *format, const char *key, int64_t *value)
+MediaSlimErrorCode MediaSlim_FormatGetInt64(const MediaSlim_Format *format, const char *key, int64_t *value)
 {
     if (format == nullptr || key == nullptr || value == nullptr) {
         return MEDIA_SLIM_AVERR_INVALID_PARAM;
@@ -243,7 +245,7 @@ MediaSlimErrorCode MediaSlim_FormatGetInt64(MediaSlim_Format *format, const char
     return MEDIA_SLIM_AVERR_OK;
 }
 
-MediaSlimErrorCode MediaSlim_FormatGetDouble(MediaSlim_Format *format, const char *key, double *value)
+MediaSlimErrorCode MediaSlim_FormatGetDouble(const MediaSlim_Format *format, const char *key, double *value)
 {
     if (format == nullptr || key == nullptr || value == nullptr) {
         return MEDIA_SLIM_AVERR_INVALID_PARAM;
@@ -256,7 +258,7 @@ MediaSlimErrorCode MediaSlim_FormatGetDouble(MediaSlim_Format *format, const cha
     return MEDIA_SLIM_AVERR_OK;
 }
 
-MediaSlimErrorCode MediaSlim_FormatGetString(MediaSlim_Format *format, const char *key, const char **value)
+MediaSlimErrorCode MediaSlim_FormatGetString(const MediaSlim_Format *format, const char *key, const char **value)
 {
     if (format == nullptr || key == nullptr || value == nullptr) {
         return MEDIA_SLIM_AVERR_INVALID_PARAM;
@@ -269,8 +271,8 @@ MediaSlimErrorCode MediaSlim_FormatGetString(MediaSlim_Format *format, const cha
     return MEDIA_SLIM_AVERR_OK;
 }
 
-MediaSlimErrorCode MediaSlim_FormatGetBuffer(MediaSlim_Format *format, const char *key,
-                                             const char **data, size_t *size)
+MediaSlimErrorCode MediaSlim_FormatGetBuffer(const MediaSlim_Format *format, const char *key,
+                                             const void **data, size_t *size)
 {
     if (format == nullptr || key == nullptr || data == nullptr || size == nullptr) {
         return MEDIA_SLIM_AVERR_INVALID_PARAM;
@@ -280,11 +282,11 @@ MediaSlimErrorCode MediaSlim_FormatGetBuffer(MediaSlim_Format *format, const cha
         return MEDIA_SLIM_AVERR_INVALID_PARAM;
     }
     *data = it->second.buffer.empty() ? nullptr : it->second.buffer.data();
-    *value = it->second.buffer.size();
+    *size = it->second.buffer.size();
     return MEDIA_SLIM_AVERR_OK;
 }
 
-MediaSlimErrorCode MediaSlim_FormatGetResolution(MediaSlim_Format *format, const char *key,
+MediaSlimErrorCode MediaSlim_FormatGetResolution(const MediaSlim_Format *format, const char *key,
                                                  MediaSlimResolution *value)
 {
     if (format == nullptr || key == nullptr || value == nullptr) {
@@ -331,24 +333,24 @@ MediaSlim_AVExtractor *MediaSlim_AVExtractor_Create()
         delete extractor;
         return nullptr;
     }
-    MEDIA_LOGE("[MDK-0710] slim extractor create ok");
+    MEDIA_LOGI("[MDK-0710] slim extractor create ok");
     return extractor;
 }
 
-MediaSlimErrorCode MediaSlim_AVExtractor_SetMediaSource(MediaSlim_AVExtractor *extractor , const char *url)
+MediaSlimErrorCode MediaSlim_AVExtractor_SetMediaSource(MediaSlim_AVExtractor *extractor, const char *url)
 {
     if (extractor == nullptr || extractor->impl == nullptr || url == nullptr || *url == '\0') {
         return MEDIA_SLIM_AVERR_INVALID_PARAM;
     }
     OH_AVErrCode ret = OH_AVExtractorLite_SetSource(extractor->impl, url);
-    if (ret == AV_ERR_OK ) {
+    if (ret == AV_ERR_OK) {
         extractor->uri = url;
     }
     MEDIA_LOGI("[MDK-0711] slim setMediaSource ret=%d path=%s", static_cast<int>(ret), url);
     return MapOhError(ret);
 }
 
-MediaSlimErrorCode MediaSlim_AVExtractor_GetMediaBaseInfo(MediaSlim_AVExtractor *extractor , MediaSlim_Format *data)
+MediaSlimErrorCode MediaSlim_AVExtractor_GetMediaBaseInfo(MediaSlim_AVExtractor *extractor, MediaSlim_Format *data)
 {
     if (extractor == nullptr || extractor->impl == nullptr || data == nullptr || extractor->uri.empty()) {
         return MEDIA_SLIM_AVERR_INVALID_PARAM;
@@ -357,7 +359,7 @@ MediaSlimErrorCode MediaSlim_AVExtractor_GetMediaBaseInfo(MediaSlim_AVExtractor 
     MEDIA_LOGI("[MDK-0712] slim getMediaBaseInfo enter path=%s", extractor->uri.c_str());
     int32_t ret = MediaBrowserInnerApi::GetMediaInfoSync(extractor->uri, info);
     MediaSlimErrorCode err = MapMediaInfoError(ret);
-    MEDIA_LOGI("[MDK-0712] slim getMediaBaseInfo done ret=%d err=%s", ret, static_cast<int>(err));
+    MEDIA_LOGI("[MDK-0712] slim getMediaBaseInfo done ret=%d err=%d", ret, static_cast<int>(err));
     if (err != MEDIA_SLIM_AVERR_OK) {
         return err;
     }
@@ -371,19 +373,19 @@ MediaSlimErrorCode MediaSlim_AVExtractor_GetMediaBaseInfo(MediaSlim_AVExtractor 
         (void)MediaSlim_FormatSetString(data, MEDIA_SLIM_KEY_VIDEO_CODEC_NAME,
                                          info.videoTrack.codecName.c_str());
     }
-    if (info.videoTrack.codecType == CodecType::CODEC_TYPE_AUDIO) {
+    if (info.audioTrack.codecType == CodecType::CODEC_TYPE_AUDIO) {
         (void)MediaSlim_FormatSetInt32(data, MEDIA_SLIM_KEY_AUDIO_SAMPLE_RATE,
-                                         info.audioTrack.sampleRate);
+                                        info.audioTrack.sampleRate);
         (void)MediaSlim_FormatSetInt32(data, MEDIA_SLIM_KEY_AUDIO_CHANNELS,
-                                         info.audioTrack.channels);
-        (void)MediaSlim_FormatSetInt32(data, MEDIA_SLIM_KEY_AUDIO_CODEC_NAME,
-                                         info.audioTrack.codecName.c_str());
+                                        info.audioTrack.channels);
+        (void)MediaSlim_FormatSetString(data, MEDIA_SLIM_KEY_AUDIO_CODEC_NAME,
+                                        info.audioTrack.codecName.c_str());
     }
     return MEDIA_SLIM_AVERR_OK;
 }
 
-MediaSlimErrorCode MediaSlim_AVExtractor_GetFrameByTime(MediaSlim_AVExtractor *extractor , int32_t *timeMs,
-                                                         Surface_buffer **frame)
+MediaSlimErrorCode MediaSlim_AVExtractor_GetFrameByTime(MediaSlim_AVExtractor *extractor , int32_t timeMs,
+                                                        Surface_buffer **frame)
 {
     (void)extractor;
     (void)timeMs;
@@ -411,7 +413,7 @@ MediaSlimErrorCode MediaSlim_AVExtractor_Release(MediaSlim_AVExtractor *extracto
     if (extractor == nullptr) {
         return MEDIA_SLIM_AVERR_INVALID_PARAM;
     }
-    MEDIA_LOGI("[MDK-0713] slim extractor releases");
+    MEDIA_LOGI("[MDK-0713] slim extractor release");
     if (extractor->impl != nullptr) {
         (void)OH_AVExtractorLite_Destroy(extractor->impl);
         extractor->impl = nullptr;
@@ -420,4 +422,4 @@ MediaSlimErrorCode MediaSlim_AVExtractor_Release(MediaSlim_AVExtractor *extracto
     return MEDIA_SLIM_AVERR_OK;
 }
 
-} //extern "C" 
+} // extern "C" 
