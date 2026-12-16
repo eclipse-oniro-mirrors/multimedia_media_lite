@@ -35,7 +35,7 @@ constexpr size_t DAEMON_STACK_SIZE = 32 * 1024; // design 3.4
 
 void AppendI32(MessageParcel& resp, int32_t v)
 {
-    const uint8_t* p = reinterpret_cast<const uint8_t*>L(&v);
+    const uint8_t* p = reinterpret_cast<const uint8_t*>(&v);
     resp.payload.insert(resp.payload.end(), p, p + sizeof(v));
 }
 
@@ -47,7 +47,7 @@ void AppendStr(MessageParcel& resp, const std::string& s)
 
 void AppendI64(MessageParcel& resp, int64_t v)
 {
-    const uint8_t* p = reinterpret_cast<const uint8_t*>L(&v);
+    const uint8_t* p = reinterpret_cast<const uint8_t*>(&v);
     resp.payload.insert(resp.payload.end(), p, p + sizeof(v));
 }
 
@@ -161,15 +161,15 @@ int32_t MediaDaemon::Stop()
     loop_.Stop();
     // Wake any IntraProcMessenger WaitAndPop so the daemon thread can exit.
 #if defined(MEDIA_LITE_SINGLE_PROCESS) && (MEDIA_LITE_SINGLE_PROCESS == 1)
-        auto intra = std::static_pointer_cast<IntraProcMessenger>(messenger_);
-        if (intra != nullptr) {
-            intra->Shutdown();
-        }
+    auto intra = std::static_pointer_cast<IntraProcMessenger>(messenger_);
+    if (intra != nullptr) {
+        intra->Shutdown();
+    }
 #else
-        auto ipc = std::static_pointer_cast<IpcMessenger>(messenger_);
-        if (ipc != nullptr) {
-            ipc->Shutdown();
-        }
+    auto ipc = std::static_pointer_cast<IpcMessenger>(messenger_);
+    if (ipc != nullptr) {
+        ipc->Shutdown();
+    }
 #endif
     int32_t ret = Join();
     MEDIA_LOGI("[MDK-0003] daemon stopped ret=%d", ret);
@@ -225,7 +225,7 @@ void MediaDaemon::HandleMessage(const MessageParcel& msg)
             HandleQueryAll(msg, resp);
             break;
         case MSG_HEARTBEAT:
-            HandleHeartBeat(msg, resp);
+            HandleHeartbeat(msg, resp);
             break;
         case MSG_EXTRACTOR_INIT:
             HandleExtractorInit(msg, resp);
@@ -283,7 +283,7 @@ void MediaDaemon::HandleQueryAll(const MessageParcel& msg, MessageParcel& resp)
     std::vector<InstanceInfo> all;
     resp.result = MediaService::GetInstance().QueryAllInstances(all);
     resp.instanceId = static_cast<int32_t>(all.size());
-    // Encode [count] then per instance [id type state bh ownerLen owner] so the
+    // Encode [count] then per instance [id type state bg ownerLen owner] so the
     // client's QueryAllInstances() returns real records (design 4.1.2).
     resp.payload.clear();
     AppendI32(resp, static_cast<int32_t>(all.size()));
@@ -292,12 +292,12 @@ void MediaDaemon::HandleQueryAll(const MessageParcel& msg, MessageParcel& resp)
         AppendI32(resp, static_cast<int32_t>(info.type));
         AppendI32(resp, info.state);
         AppendI32(resp, info.isBackground ? 1 : 0);
-        AppendI32(resp, info.ownerUid);
+        AppendStr(resp, info.ownerUid);
     }
     MEDIA_LOGI("[MDK-000c] queryAll ret=%d count=%d", resp.result, static_cast<int32_t>(all.size()));
 }
 
-void MediaDaemon::HandleHeartBeat(const MessageParcel& msg, MessageParcel& resp)
+void MediaDaemon::HandleHeartbeat(const MessageParcel& msg, MessageParcel& resp)
 {
     resp.result = MSERR_OK;
     MEDIA_LOGI("[MDK-0007] heartbeat ack inst=%d", msg.instanceId);
@@ -307,7 +307,7 @@ void MediaDaemon::HandleGetMediaInfo(const MessageParcel& msg, MessageParcel& re
 {
     // 请求负载解码：[u32 路径长度][路径字节]，畸形负载立即拒绝。
     if (msg.payload.size() < sizeof(uint32_t)) {
-        MEDIA_LOGW("[MDK-000A] malformed getmediainfo payload inst=%d size=%zu",
+        MEDIA_LOGW("[MDK-000a] malformed getmediainfo payload inst=%d size=%zu",
                    msg.instanceId, msg.payload.size());
         resp.result = ERR_INVALID_PARAMETER;
         resp.payload.clear();
@@ -320,7 +320,7 @@ void MediaDaemon::HandleGetMediaInfo(const MessageParcel& msg, MessageParcel& re
     }
     size_t pos = sizeof(uint32_t);
     if (pos + pathLen > msg.payload.size()) {
-        MEDIA_LOGW("[MDK-000A] malformed getmediainfo payload inst=%d size=%zu",
+        MEDIA_LOGW("[MDK-000a] malformed getmediainfo payload inst=%d size=%zu",
                    msg.instanceId, msg.payload.size());
         resp.result = ERR_INVALID_PARAMETER;
         resp.payload.clear();
@@ -390,7 +390,7 @@ void MediaDaemon::HandleExtractorInit(const MessageParcel& msg, MessageParcel& r
 }
 
 // SR20260920846006 3.2.1 step 5-7: extract one thumbnail.
-// Req payload: [timePointMs i64]; resp payload: [w][h][stride][mode][uvOff][vir i64][phy i64]
+// Req payload: [timePointMs i64]; resp payload: [w][h][stride][mode][uvOff][vir i64][phy i64].
 void MediaDaemon::HandleExtractThumbnail(const MessageParcel& msg, MessageParcel& resp)
 {
     size_t pos = 0;
@@ -422,7 +422,7 @@ void MediaDaemon::HandleExtractThumbnail(const MessageParcel& msg, MessageParcel
     if (resp.result == MSERR_OK) {
 #if defined(MEDIA_LITE_SINGLE_PROCESS) && (MEDIA_LITE_SINGLE_PROCESS == 1)
         // Zero-copy descriptor: liteos_m is a single address space, so the
-        // frame pointers stay valid scross the client boundary. Serialized as
+        // frame pointers stay valid across the client boundary. Serialized as
         // [w][h][stride][mode][uvOffset][virAddr][phyAddr] (i64 for pointers).
         // Multi-process builds must NOT ship raw pointers through IPC: the
         // addresses would be invalid in the client process.

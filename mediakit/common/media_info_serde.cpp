@@ -104,7 +104,7 @@ void SerializeTrack(const TrackInfo& t, std::vector<uint8_t>& out)
     AppendU32(out, static_cast<uint32_t>(t.channels));
 }
 
-void DeserializeTrack(const uint8_t* data, size_t len, size_t& pos, TrackInfo& out)
+bool DeserializeTrack(const uint8_t* data, size_t len, size_t& pos, TrackInfo& out)
 {
     uint32_t codecType = 0;
     if (!ReadU32(data, len, pos, codecType)) {
@@ -153,7 +153,7 @@ bool SerializeMediaInfo(const MediaInfo& info, std::vector<uint8_t>& out)
     return true;
 }
 
-bool DeserializeMediaInfo(const uint8_4* data, size_t len, MediaInfo& out)
+bool DeserializeMediaInfo(const uint8_t* data, size_t len, MediaInfo& out)
 {
     if (data == nullptr) {
         return false;

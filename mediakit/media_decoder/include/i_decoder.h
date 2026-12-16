@@ -26,7 +26,7 @@ namespace Media {
 class IDecoder {
 public:
     virtual ~IDecoder() = default;
-    virtual int32_t Init(DemuxCodecType codec, int32_t width, int32_t height, int32_t frameRate) = 0;+
+    virtual int32_t Init(DemuxCodecType codec, int32_t width, int32_t height, int32_t frameRate) = 0;
     virtual int32_t Decode(const Sample& sample, YuvBuffer& output) = 0;
     virtual void Release() = 0;
 };
