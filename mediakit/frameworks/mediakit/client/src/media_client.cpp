@@ -21,7 +21,7 @@
 #include "media_info_serde.h"
 #include "media_log.h"
 #if defined(MEDIA_LITE_SINGLE_PROCESS) && (MEDIA_LITE_SINGLE_PROCESS == 1)   
-#include "intra_proc _messenger.h"
+#include "intra_proc_messenger.h"
 #else
 #include "ipc_messenger.h"
 #endif
@@ -122,11 +122,11 @@ int32_t MediaClient::SendAndWaitPayload(int32_t msgId, int32_t instanceId,
     req.senderUid = 0;
     req.payload =payload;
 
-    MEDIA_LOGI("[MDK_0304] client send, msgId=%d req=%d inst=%d",
+    MEDIA_LOGI("[MDK-0304] client send, msgId=%d req=%d inst=%d",
                msgId, req.requestId, instanceId);
     int32_t ret = messenger_->Send(req);
     if (ret != MSERR_OK) {
-        MEDIA_LOGE("[MDK-0305] client send fail, msgId=%d req=%d ret=%d", msgId, ret);
+        MEDIA_LOGE("[MDK-0305] client send fail, msgId=%d ret=%d", msgId, ret);
         return ret;
     }
     int32_t waitRet = WaitResponse(req, resp, timeoutMs);
