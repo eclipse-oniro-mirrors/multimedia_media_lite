@@ -117,11 +117,11 @@ private:
 
     static int IoRead(void *opaque, uint8_t *buf, int bufSize);
     static int IoWrite(void *opaque, const uint8_t *buf, int bufSize);
-    static int64_t IoSeek(void * opaque, int64_t offset, int whence);
+    static int64_t IoSeek(void *opaque, int64_t offset, int whence);
 
-    MuxerStatus InitAvIoCts(AVIOContext **out);
+    MuxerStatus InitAvIoCtx(AVIOContext **out);
     void DeInitAvIoCtx(AVIOContext *ptr);
-    void ResetIoCts();
+    void ResetIoCtx();
 
     MuxerStatus InitFormatCtxLocked();
     MuxerStatus ApplyTrackParameters(uint32_t trackId, const TrackParams &params);

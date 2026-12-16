@@ -34,7 +34,7 @@ int32_t ImageSink::ToBufferInfo(const YuvBuffer& yuv, BufferInfo& bufferInfo)
         MEDIA_LOGE("[MDK-0220] unsupported yuv format=%d", static_cast<int32_t>(yuv.pixelFormat));
         return MSERR_FORMAT_NOT_SUPPORTED;
     }
-    if (yuv.yPlane == nullptr ||yuv.uvPlane == nullptr ||yuv.owner == nullptr ||
+    if (yuv.yPlane == nullptr || yuv.uvPlane == nullptr || yuv.owner == nullptr ||
         yuv.phyAddr == 0) {
         MEDIA_LOGE("[MDK-0221] yuv buffer view invalid");
         return MSERR_INVALID_PARAM;
