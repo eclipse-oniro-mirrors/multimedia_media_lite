@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024-2025 Huawei Device Co., Ltd.
+ * Copyright (c) 2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -13,8 +13,8 @@
  * limitations under the License.
  */
 
-#ifndef OHOS_MEDIA_MEDIAKIT_SERVICES_MEDIA_DAEMON_INCLUDE_MEDIA_DAEMON_H
-#define OHOS_MEDIA_MEDIAKIT_SERVICES_MEDIA_DAEMON_INCLUDE_MEDIA_DAEMON_H
+#ifndef OHOS_MEDIA_MEDIAKIT_SERVICES_MEDIA_DAEMON_MEDIA_DAEMON_H
+#define OHOS_MEDIA_MEDIAKIT_SERVICES_MEDIA_DAEMON_MEDIA_DAEMON_H
 
 #include "imessage_transceiver.h"
 #include "media_service_manager.h"
@@ -32,14 +32,12 @@ class MediaDaemon : public MediaThread, public IMessageReceiver {
 public:
     static MediaDaemon& GetInstance();
 
-    MediaDaemon(const MediaDaemon&) = delete;
+    int32_t Start();
+    int32_t Stop();
+    void OnReceive(const MessageParcel& msg) override;
+    void SetMessenger(std::shared_ptr<IMessageTransceiver> messenger);
 
-    int32_t Start();    // 注册 IPC 服务并启动命令分发
-    int32_t Stop();    // 注册 IPC 服务并启动命令分发
-    void OnReceive(const MessageParce& msg) override;   // 停止服务并销毁全部实例
-    void SetMessenger(std::shared_ptr<IMessageTransceiver> messenger);   // 停止服务并销毁全部实例
-
-    std::shared_ptr<IMessageTransceiver> GetMessenger() const; // 查询服务运行状态
+    std::shared_ptr<IMessageTransceiver> GetMessenger() const;
 
 private:
     MediaDaemon();
@@ -50,18 +48,19 @@ private:
     void Run() override;
     void HandleMessage(const MessageParcel& msg);
     void HandleCreateInstance(const MessageParcel& msg, MessageParcel& resp);
-    void HandleReleaseInstanc(const MessageParcel& msg, MessageParcel& resp);
+    void HandleReleaseInstance(const MessageParcel& msg, MessageParcel& resp);
     void HandleQueryInstance(const MessageParcel& msg, MessageParcel& resp);
     void HandleQueryAll(const MessageParcel& msg, MessageParcel& resp);
+    void HandleHeartbeat(const MessageParcel& msg, MessageParcel& resp);
     void HandleExtractorInit(const MessageParcel& msg, MessageParcel& resp);
-    void HandleExtractorThumbnail(const MessageParcel& msg, MessageParcel& resp);
-    void HandleGetMeidaInfo(const MessageParcel& msg, MessageParcel& resp);
+    void HandleExtractThumbnail(const MessageParcel& msg, MessageParcel& resp);
+    void HandleGetMediaInfo(const MessageParcel& msg, MessageParcel& resp);
     void SendResponse(MessageParcel& resp);
 
-    std::shared_ptr<IMessageTransceiver> messenger_;                  // SERVER 角色通道
-    MessageLoop loop_; // sessionId -> 媒体实例
+    std::shared_ptr<IMessageTransceiver> messenger_;
+    MessageLoop loop_;
     std::atomic<bool> started_{false};
 };
 } // namespace Media
 } // namespace OHOS
-#endif // OHOS_MEDIA_MEDIAKIT_SERVICES_MEDIA_DAEMON_INCLUDE_MEDIA_DAEMON_H
+#endif // OHOS_MEDIA_MEDIAKIT_SERVICES_MEDIA_DAEMON_MEDIA_DAEMON_H

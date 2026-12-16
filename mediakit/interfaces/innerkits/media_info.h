@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024-2025 Huawei Device Co., Ltd.
+ * Copyright (c) 2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -30,7 +30,7 @@ enum class ExtractMode : int32_t {
 enum class CodecType : int32_t {
     CODEC_TYPE_UNKNOWN = 0,
     CODEC_TYPE_VIDEO = 1,
-    CODEC_TYPE_AUDIO = 1,
+    CODEC_TYPE_AUDIO = 2,
 };
 
 struct TrackInfo {
