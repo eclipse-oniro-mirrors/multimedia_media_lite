@@ -21,6 +21,8 @@
 
 #include "media_log.h"
 
+// FfmpegAdapter wrapper from mediakit/ffmpeg_demuxer (8KB probesize, 4KB IO buffer).
+// Relative path disambiguates from the same-named header in the extractor directory.
 #include "../../../../ffmpeg_demuxer/include/ffmpeg_demuxer.h"
 
 namespace OHOS{
@@ -51,6 +53,7 @@ int32_t MapStatus(DemuxerStatus status)
     }
 }
 
+// Adapts FfmpegAdapter::FFmpegDemuxer to IMediaExtractor.
 class FFmpegExtractorAdapter : public IMediaExtractor {
 public:
     FFmpegExtractorAdapter() = default;
@@ -125,6 +128,7 @@ public:
                 info.videoTrack.codecName = stream.codecName;
                 info.videoTrack.width = stream.width;
                 info.videoTrack.height = stream.height;
+                // Prefer container-reported fps; the timeBase check is a fallback.
                 if (stream.fps > 0.0) {
                     info.videoTrack.fps = static_cast<int32_t>(stream.fps + 0.5);
                 } else if (stream.timeBaseNum == 1 &&stream.timeBaseDen >= 15 &&

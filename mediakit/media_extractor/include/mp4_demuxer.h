@@ -13,8 +13,8 @@
  * limitations under the License.
  */
 
-#ifndef OHOS_MEDIA_MEDIakit_MEDIA_EXTRACTOR_MP4_DEMUXER_H
-#define OHOS_MEDIA_MEDIakit_MEDIA_EXTRACTOR_MP4_DEMUXER_H
+#ifndef OHOS_MEDIA_MEDIAKIT_MEDIA_EXTRACTOR_MP4_DEMUXER_H
+#define OHOS_MEDIA_MEDIAKIT_MEDIA_EXTRACTOR_MP4_DEMUXER_H
 
 #include "ffmpeg_demuxer.h"
 #include "i_demuxer.h"
@@ -23,7 +23,7 @@ namespace OHOS {
 namespace Media {
 
 // MP4 (mov family) implementation of IDemuxer, wrapping the trimmed FFmpeg
-// libavformat adapter (SR20260920846006 3.8.3). Locates key frames via
+// libavformat adapter. Locates key frames via
 // stss/stts through av_seek_frame and converts H.264 AVCC to Annex-B.
 class Mp4Demuxer : public IDemuxer {
 public:
@@ -52,4 +52,4 @@ private:
 } // namespace Media
 } // namespace OHOS
 
-#endif // OHOS_MEDIA_MEDIakit_MEDIA_EXTRACTOR_MP4_DEMUXER_H
+#endif // OHOS_MEDIA_MEDIAKIT_MEDIA_EXTRACTOR_MP4_DEMUXER_H

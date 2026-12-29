@@ -96,7 +96,7 @@ void SerializeTrack(const TrackInfo& t, std::vector<uint8_t>& out)
     AppendU32(out, static_cast<uint32_t>(t.codecType));
     AppendU16(out, static_cast<uint16_t>(t.codecName.size()));
     out.insert(out.end(), t.codecName.begin(), t.codecName.end());
-    // 有符号 32 位字段按位转换为 u32，以保持线上传输 ABI 稳定。
+    // Signed 32-bit fields are bit-cast to u32 for a stable wire ABI.
     AppendU32(out, static_cast<uint32_t>(t.width));
     AppendU32(out, static_cast<uint32_t>(t.height));
     AppendU32(out, static_cast<uint32_t>(t.fps));
@@ -180,8 +180,6 @@ bool DeserializeMediaInfo(const uint8_t* data, size_t len, MediaInfo& out)
     }
     return true;
 }
-
-
 
 } // namespace Media
 } // namespace OHOS

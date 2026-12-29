@@ -12,15 +12,30 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
- 
-#ifndef OHOS_MEDIA_MEDIakit_INTERFACES_KITS_JS_MEDIA_JS_API_H
-#define OHOS_MEDIA_MEDIakit_INTERFACES_KITS_JS_MEDIA_JS_API_H
+
+#ifndef OHOS_MEDIA_MEDIAKIT_INTERFACES_KITS_JS_MEDIA_JS_API_H
+#define OHOS_MEDIA_MEDIAKIT_INTERFACES_KITS_JS_MEDIA_JS_API_H
 
 #include "jsi.h"
 
 namespace OHOS {
 namespace ACELite {
 
+// JS binding for the MediaKit basic framework.
+//
+// The lite JerryScript build has no Promise support, so the JS-facing API uses
+// the standard success/fail/complete callback convention instead of the
+// Promise signatures:
+//
+//   requireNative('ohos.media').createAVPlayer({ success: fn, fail: fn, complete: fn })
+//
+// Note: a bare require('media') is rejected by ACE Lite ModuleManager because
+// the resolved category is not one of system/ohos/hms; always use the
+// requireNative('ohos.media') form above.
+//
+// Each handler receives an object carrying the numeric result, e.g.
+//   { ret: 0, instanceId: 1 }   // on success
+//   { ret: -X }                 // on failure
 class MediaModule final {
 public:
     MediaModule() = delete;
@@ -28,16 +43,19 @@ public:
     static JSIValue Bootstrap(const JSIValue thisVal, const JSIValue *args, uint8_t argsNum);
     static JSIValue CreateAVPlayer(const JSIValue thisVal, const JSIValue *args, uint8_t argsNum);
     static JSIValue CreateAVRecorder(const JSIValue thisVal, const JSIValue *args, uint8_t argsNum);
-    // AVExtractor 浏览场景统一入口：入参url直接寻址，返回实例id及媒体基本属性
+    // createAVExtractor(callback) returns an AVExtractor object;
+    // setMediaSource takes a url. Legacy form createAVExtractor(url, options)
+    // is still accepted.
     static JSIValue CreateAVExtractor(const JSIValue thisVal, const JSIValue *args, uint8_t argsNum);
     static JSIValue Release(const JSIValue thisVal, const JSIValue *args, uint8_t argsNum);
     static JSIValue Query(const JSIValue thisVal, const JSIValue *args, uint8_t argsNum);
     static JSIValue QueryAll(const JSIValue thisVal, const JSIValue *args, uint8_t argsNum);
 };
 
+// Module entry registered in the product JS module table
 void InitMediaModule(JSIValue exports);
 
 } // namespace ACELite
 } // namespace OHOS
 
-#endif // OHOS_MEDIA_MEDIakit_INTERFACES_KITS_JS_MEDIA_JS_API_H
+#endif // OHOS_MEDIA_MEDIAKIT_INTERFACES_KITS_JS_MEDIA_JS_API_H

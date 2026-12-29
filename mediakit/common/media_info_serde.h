@@ -24,10 +24,16 @@
 namespace OHOS {
 namespace Media {
 
+// Little-endian wire serialization of MediaInfo, shared by client and server.
+// Layout: format(u16 len + bytes), duration(i64), bitrate(i64), fileSize(i64),
+// then videoTrack and audioTrack, each as codecType(i32),
+// codecName(u16 len + bytes), width/height/fps/sampleRate/channels (i32 each).
+
+// Returns false on over-long or invalid input.
 bool SerializeMediaInfo(const MediaInfo& info, std::vector<uint8_t>& out);
 bool DeserializeMediaInfo(const uint8_t* data, size_t len, MediaInfo& out);
 
-}
-}
+} // namespace Media
+} // namespace OHOS
 
-#endif
+#endif // OHOS_MEDIA_MEDIAKIT_COMMON_MEDIA_INFO_SERDE_H

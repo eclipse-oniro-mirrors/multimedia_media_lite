@@ -21,8 +21,8 @@
 namespace OHOS {
 namespace Media {
 
-// Decoder capability abstraction (SR20260920846006 4.1.2). Only the HAL
-// hardware path exists on lite targets (design 2.2 constraint 6).
+// Decoder capability abstraction. Only the HAL
+// hardware path exists on lite targets.
 class IDecoder {
 public:
     virtual ~IDecoder() = default;

@@ -16,13 +16,20 @@ config("media_sink_config") {
 }
 
 if (defined(ohos_lite)) {
-    static_library("media_sink") {
-        sources = [ "src/image_sink.cpp" ]
-        public_configs = [ ":media_sink_config" ]
-        public_deps = [
-            "//foundation/multimedia/media_lite/mediakit/common:media_common",
-        ]
-    }
+  static_library("media_sink") {
+    sources = [ "src/image_sink.cpp" ]
+
+    public_configs = [ ":media_sink_config" ]
+
+    include_dirs = [
+      "//foundation/graphic/surface_lite/interfaces/kits",
+    ]
+
+    public_deps = [
+      "//foundation/graphic/surface_lite:surface",
+      "//foundation/multimedia/media_lite/mediakit/common:media_common",
+    ]
+  }
 } else {
     group("media_sink") {
     }

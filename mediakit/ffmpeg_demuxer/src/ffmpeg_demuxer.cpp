@@ -48,6 +48,8 @@ namespace {
 constexpr int IO_BUFFER_SIZE = 4096;
 constexpr int64_t US_PER_SECOND = 1000000;
 
+// Distinguish inaccessible files (missing or no permission, reported as
+// ERR_FILE_OPEN_FAILED) from unsupported formats (ERR_FORMAT_NOT_SUPPORTED).
 OHOS::Media::FfmpegAdapter::DemuxerStatus MapOpenError(int ret)
 {
     using OHOS::Media::FfmpegAdapter::DemuxerStatus;
@@ -57,6 +59,7 @@ OHOS::Media::FfmpegAdapter::DemuxerStatus MapOpenError(int ret)
     if (ret == AVERROR(ENOMEM)) {
         return DemuxerStatus::ERROR_NO_MEMORY;
     }
+    // AVERROR_INVALIDDATA usually means no matching demuxer in this trimmed build.
     if (ret == AVERROR_INVALIDDATA) {
         return DemuxerStatus::ERROR_UNSUPPORTED_FORMAT;
     }
@@ -82,6 +85,8 @@ OHOS::Media::FfmpegAdapter::DemuxMediaType ToMediaType(AVMediaType type)
     }
 }
 
+// AMR containers carry no duration/bitrate; estimate duration from the fixed 20ms frame size.
+// The stream is at EOF after the call; used only for metadata extraction.
 int64_t EstimateAmrDurationUs(AVFormatContext *formatContext)
 {
     if (formatContext == nullptr) {
@@ -101,6 +106,8 @@ int64_t EstimateAmrDurationUs(AVFormatContext *formatContext)
     return frames * AMR_FRAME_US;
 }
 
+// Accumulate AMR frames (20ms each) directly from TOC headers in the file,
+// bypassing AVIOContext/probesize limits that would skew the estimate.
 int64_t EstimateAmrDurationByFile(const std::string &path)
 {
     if (path.empty()) {
@@ -137,6 +144,7 @@ int64_t EstimateAmrDurationByFile(const std::string &path)
             break;
         }
         if (size == 1) {
+            // frame_type=15 means no data and is not a frame.
             continue;
         }
         if (fseek(fp, size - 1, SEEK_CUR) != 0) {
@@ -218,6 +226,8 @@ const char *GuessFormatByExtension(const std::string &path)
     return nullptr;
 }
 
+// Containers outside the supported scope (flv/webm/mkv) are rejected up front
+// as unsupported formats.
 bool IsUnsupportedExtension(const std::string &path)
 {
     auto pos = path.find_last_of('.');
@@ -230,6 +240,8 @@ bool IsUnsupportedExtension(const std::string &path)
            av_strcasecmp(ext.c_str(), ".mkv") == 0;
 }
 
+// Parse the ADTS header directly for sample rate and channel count,
+// which codecpar may leave empty in this trimmed build.
 bool ParseAdtsAudioConfig(const std::string &path, int &sampleRate, int &channels)
 {
     static const int ADTS_SAMPLE_RATE[13] = {
@@ -264,6 +276,10 @@ bool ParseAdtsAudioConfig(const std::string &path, int &sampleRate, int &channel
     }
     return false;
 }
+
+// Parse FLAC STREAMINFO directly: open_input fills extradata but sample
+// rate/channels only arrive via find_stream_info, which is skipped on this
+// build.
 
 bool FillFlacStreamInfo(const AVCodecParameters *par,
                         OHOS::Media::FfmpegAdapter::StreamInfo &stream)
@@ -422,6 +438,7 @@ DemuxerStatus FFmpegDemuxer::Prepare()
         formatContext->flags = static_cast<uint32_t>(formatContext->flags) |
                                static_cast<uint32_t>(AVFMT_FLAG_CUSTOM_IO);
     } else if (!inputPath_.empty()) {
+        // Check accessibility first so missing/no-permission files are not misreported.
         struct stat st {};
         if (stat(inputPath_.c_str(), &st) != 0) {
             DEMUX_LOGE("[MDK-0608] stat '%s' failed, errno=%d", inputPath_.c_str(), errno);
@@ -488,7 +505,12 @@ bool FFmpegDemuxer::ParseFormatInfo(AVFormatContext *formatContext)
     if (formatContext == nullptr) {
         return false;
     }
-
+    // For mov-family containers avformat_open_input() has already parsed the
+    // moov box and filled codecpar (codec id, sample rate, channels, extradata)
+    // as well as duration/bitrate. avformat_find_stream_info() is not needed
+    // and currently traps on this trimmed liteos build, so skip it there.
+    // FLAC likewise: STREAMINFO is already parsed by open_input, so skip
+    // find_stream_info there as well.
     const char *ifmtName = (formatContext->iformat != nullptr &&
                             formatContext->iformat->name != nullptr) ? formatContext->iformat->name : "";
     bool isMovFamily = std::strstr(ifmtName, "mov") != nullptr;
@@ -599,6 +621,7 @@ bool FFmpegDemuxer::ParseStreams(AVFormatContext *formatContext)
         AVStream *avStream = formatContext->streams[i];
         if (avStream != nullptr &&
             (avStream->disposition & AV_DISPOSITION_ATTACHED_PIC) != 0) {
+            // Skip embedded cover art so it is not treated as a video track.
             continue;
         }
         StreamInfo stream;

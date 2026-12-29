@@ -77,7 +77,6 @@
                         "header_files": [
                             "common/media_slim_common.h",
                             "common/media_slim_format.h",
-                            "extractor/av_extractor_lite.h",
                             "extractor/media_slim_avextractor.h"
                         ],
                         "header_base": "//foundation/multimedia/media_lite/mediakit/interfaces/kits/c/include"

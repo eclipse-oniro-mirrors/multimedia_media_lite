@@ -13,8 +13,8 @@
  * limitations under the License.
  */
 
-#ifndef OHOS_MEDIA_MEDIakit_COMMON_CHUNKED_BUFFER_H
-#define OHOS_MEDIA_MEDIakit_COMMON_CHUNKED_BUFFER_H
+#ifndef OHOS_MEDIA_MEDIAKIT_COMMON_CHUNKED_BUFFER_H
+#define OHOS_MEDIA_MEDIAKIT_COMMON_CHUNKED_BUFFER_H
 
 #include <cstddef>
 #include <cstdint>
@@ -26,11 +26,6 @@
 namespace OHOS {
 namespace Media {
 
-// Harware constraint (SR20260920846006 board bring-up): a single heap
-// request larger than MEDIA_CHUNK_ALLOC_MAX bytes crashes the board. Every
-// buffer on the thumbnail path that may exceed this limit (H>@^$ key-frame
-// sample,demux scratch) is therefore stored as an ordered
-// list of chunks,each individually allocated below the limit. 
 #ifndef MEDIA_CHUNK_ALLOC_MAX
 #define MEDIA_CHUNK_ALLOC_MAX (32 * 1024)  
 #endif
@@ -56,12 +51,8 @@ public:
         return chunks_;
     }
 
-    // Appends len bytes as exact-size chunks. No top-up od the last chunk:
-    // std::vector::insert grows geometrically (2025 -> ... -> 57344) and a
-    // single allocation above MEDIA_CHUNK_ALLOC_MAX faults the board.
-    // Returns false when any chunk allocation fails (board heap exhausted);
-    // only the chunks that really landed are kept, callers must stop and
-    // report ERROR_NO_MEMORY instead of continuing with a short buffer.
+    // Appends len bytes as exact-size chunks. Returns false when any chunk
+    // allocation fails.
     bool Append(const uint8_t* src, size_t len)
     {
         if (src == nullptr || len == 0) {
@@ -150,4 +141,4 @@ private:
 } // namespace Media 
 } // namespace OHOS
 
-#endif // OHO_MEDIA_MEDIakit_COMMON_CHUNKED_BUFFER_H
+#endif // OHOS_MEDIA_MEDIAKIT_COMMON_CHUNKED_BUFFER_H

@@ -20,7 +20,9 @@
 #include "media_errors.h"
 #include "media_info_serde.h"
 #include "media_log.h"
-#if defined(MEDIA_LITE_SINGLE_PROCESS) && (MEDIA_LITE_SINGLE_PROCESS == 1)   
+#include "gfx_utils/graphic_frame.h"
+#include "surface_buffer.h"
+#if defined(MEDIA_LITE_SINGLE_PROCESS) && (MEDIA_LITE_SINGLE_PROCESS == 1)
 #include "intra_proc_messenger.h"
 #else
 #include "ipc_messenger.h"
@@ -30,10 +32,7 @@ namespace OHOS {
 namespace Media {
 
 namespace {
-
-
 constexpr int32_t EXTRACT_WAIT_TIMEOUT_MS = 2000;
-
 
 bool ReadPayloadI32(const std::vector<uint8_t>& payload, size_t& pos, int32_t& out)
 {
@@ -68,11 +67,11 @@ bool ReadPayloadStr(const std::vector<uint8_t>& payload, size_t& pos, std::strin
     int32_t len = 0;
     if (!ReadPayloadI32(payload, pos, len) || len < 0 ||
         pos + static_cast<size_t>(len) > payload.size()) {
-            return false;
-        }
-        out.assign(reinterpret_cast<const char*>(payload.data() + pos), static_cast<size_t>(len));
-        pos += static_cast<size_t>(len);
-        return true;
+        return false;
+    }
+    out.assign(reinterpret_cast<const char*>(payload.data() + pos), static_cast<size_t>(len));
+    pos += static_cast<size_t>(len);
+    return true;
 }
 } // namespace
 
@@ -102,7 +101,7 @@ void MediaClient::OnReceive(const MessageParcel& msg)
 }
 
 int32_t MediaClient::SendAndWait(int32_t msgId, int32_t instanceId, MessageParcel& resp,
-                                const std::vector<uint8_t>& payload)
+                                 const std::vector<uint8_t>& payload)
 {
     return SendAndWaitPayload(msgId, instanceId, payload, resp);
 }
@@ -119,8 +118,8 @@ int32_t MediaClient::SendAndWaitPayload(int32_t msgId, int32_t instanceId,
     req.msgId = msgId;
     req.requestId = nextRequestId_.fetch_add(1);
     req.instanceId = instanceId;
-    req.senderUid = 0;
-    req.payload = payload;
+    req.senderUid = 0; // populated by caller context in production
+    req.payload = payload; // Optional request payload (e.g. file path for MSG_GET_MEDIA_INFO)
 
     MEDIA_LOGI("[MDK-0304] client send, msgId=%d req=%d inst=%d",
                msgId, req.requestId, instanceId);
@@ -131,7 +130,7 @@ int32_t MediaClient::SendAndWaitPayload(int32_t msgId, int32_t instanceId,
     }
     int32_t waitRet = WaitResponse(req, resp, timeoutMs);
     MEDIA_LOGI("[MDK-0306] client recv, req=%d ret=%d result=%d",
-                req.requestId, waitRet, resp.result);
+               req.requestId, waitRet, resp.result);
     return waitRet;
 }
 
@@ -145,8 +144,7 @@ int32_t MediaClient::WaitResponse(const MessageParcel& req, MessageParcel& resp,
 }
 
 #if defined(MEDIA_LITE_SINGLE_PROCESS) && (MEDIA_LITE_SINGLE_PROCESS == 1)
-
-
+// Single-process mode.
 int32_t MediaClient::WaitIntraProc(const MessageParcel& req, MessageParcel& resp, int32_t timeoutMs)
 {
     auto intra = std::static_pointer_cast<IntraProcMessenger>(messenger_);
@@ -167,13 +165,13 @@ int32_t MediaClient::WaitIntraProc(const MessageParcel& req, MessageParcel& resp
         MessageParcel tmp;
         if (!intra->WaitAndPop(tmp, remainMs)) {
             MEDIA_LOGE("[MDK-0301] client wait timeout req=%d", req.requestId);
-            return MSERR_IPC_FAIL; 
+            return MSERR_IPC_FAIL;
         }
         if (tmp.requestId == req.requestId) {
             resp = tmp;
             return resp.result;
         }
-        //
+        // Not our response: deliver to listener if it's a notification.
         OnReceive(tmp);
     }
 }
@@ -187,7 +185,7 @@ int32_t MediaClient::WaitIpc(const MessageParcel& req, MessageParcel& resp, int3
     return MSERR_IPC_FAIL;
 }
 #else
-
+// Multi-process mode.
 int32_t MediaClient::WaitIpc(const MessageParcel& req, MessageParcel& resp, int32_t timeoutMs)
 {
     auto ipc = std::static_pointer_cast<IpcMessenger>(messenger_);
@@ -197,10 +195,10 @@ int32_t MediaClient::WaitIpc(const MessageParcel& req, MessageParcel& resp, int3
     }
     std::unique_lock<std::mutex> lk(mtx_);
     bool ok = cv_.wait_for(lk, std::chrono::milliseconds(timeoutMs),
-                        [this, &req] { return pending_.count(req.requestId) > 0; });
+                           [this, &req] { return pending_.count(req.requestId) > 0; });
     if (!ok) {
         MEDIA_LOGE("[MDK-0301] client wait timeout req=%d", req.requestId);
-        return MSERR_IPC_FAIL; 
+        return MSERR_IPC_FAIL;
     }
     resp = pending_[req.requestId];
     pending_.erase(req.requestId);
@@ -220,14 +218,12 @@ int32_t MediaClient::WaitIntraProc(const MessageParcel& req, MessageParcel& resp
 int32_t MediaClient::CreatePlayer(int32_t& outInstanceId)
 {
     MessageParcel resp;
-
-
     int32_t ret = SendAndWait(MSG_CREATE_INSTANCE, static_cast<int32_t>(InstanceType::AV_PLAYER), resp);
     if (ret == MSERR_OK) {
         outInstanceId = resp.instanceId;
     }
     MEDIA_LOGI("[MDK-0307] CreatePlayer ret=%d id=%d", ret, (ret == MSERR_OK) ? outInstanceId : 0);
-    return ret; 
+    return ret;
 }
 
 int32_t MediaClient::CreateRecorder(int32_t& outInstanceId)
@@ -238,7 +234,7 @@ int32_t MediaClient::CreateRecorder(int32_t& outInstanceId)
         outInstanceId = resp.instanceId;
     }
     MEDIA_LOGI("[MDK-0308] CreateRecorder ret=%d id=%d", ret, (ret == MSERR_OK) ? outInstanceId : 0);
-    return ret; 
+    return ret;
 }
 
 int32_t MediaClient::CreateExtractor(int32_t& outInstanceId)
@@ -249,7 +245,7 @@ int32_t MediaClient::CreateExtractor(int32_t& outInstanceId)
         outInstanceId = resp.instanceId;
     }
     MEDIA_LOGI("[MDK-0309] CreateExtractor ret=%d id=%d", ret, (ret == MSERR_OK) ? outInstanceId : 0);
-    return ret; 
+    return ret;
 }
 
 int32_t MediaClient::ReleaseInstance(int32_t instanceId)
@@ -261,7 +257,7 @@ int32_t MediaClient::ReleaseInstance(int32_t instanceId)
 
 int32_t MediaClient::GetMediaInfo(int32_t instanceId, const std::string& filePath, MediaInfo& outInfo)
 {
-
+    // Payload layout: [u32 path length][path bytes], matching the daemon-side decoding.
     std::vector<uint8_t> payload;
     uint32_t pathLen = static_cast<uint32_t>(filePath.size());
     for (int i = 0; i < 4; ++i) {
@@ -274,7 +270,7 @@ int32_t MediaClient::GetMediaInfo(int32_t instanceId, const std::string& filePat
     if (ret != MSERR_OK) {
         return ret;
     }
-
+    // Response payload carries the MediaInfo encoded by SerializeMediaInfo.
     if (!DeserializeMediaInfo(resp.payload.data(), resp.payload.size(), outInfo)) {
         MEDIA_LOGE("[MDK-0302] decode media info fail reqId=%d", resp.requestId);
         return ERR_FILE_CORRUPTED;
@@ -327,7 +323,7 @@ int32_t MediaClient::QueryAllInstances(std::vector<InstanceInfo>& outInfos)
                 !ReadPayloadI32(resp.payload, pos, type) ||
                 !ReadPayloadI32(resp.payload, pos, state) ||
                 !ReadPayloadI32(resp.payload, pos, bg)) {
-                    break;
+                break;
             }
             info.type = static_cast<InstanceType>(type);
             info.state = state;
@@ -355,44 +351,82 @@ int32_t MediaClient::InitExtractor(int32_t instanceId, const std::string& filePa
     return ret == MSERR_OK ? resp.result : ret;
 }
 
-int32_t MediaClient::ExtractThumbnail(int32_t instanceId, int64_t timePointMs, BufferInfo& outBufferInfo)
+// Deserialized thumbnail frame fields shared by the frame builders.
+struct ThumbnailFrameDesc {
+    int32_t width;
+    int32_t height;
+    int32_t stride;
+    int32_t uvOffset;
+    int64_t virAddr;
+    int64_t phyAddr;
+};
+
+// Fills the NV12 GraphicFrame descriptor from the deserialized thumbnail fields.
+static GraphicFrame BuildThumbnailFrame(const ThumbnailFrameDesc& desc)
 {
+    GraphicFrame frame = GraphicFrame();
+    frame.format = GRAPHIC_FRAME_FORMAT_NV12;
+    frame.width = static_cast<uint32_t>(desc.width);
+    frame.height = static_cast<uint32_t>(desc.height);
+    frame.chunkCount = 1;
+    frame.chunks[0].virAddr = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(desc.virAddr));
+    frame.chunks[0].phyAddr = static_cast<uint64_t>(static_cast<uintptr_t>(desc.phyAddr));
+    frame.chunks[0].stride = static_cast<uint32_t>(desc.stride);
+    // Y (stride*height) + UV (stride*height/2); the UV plane starts at uvOffset.
+    frame.chunks[0].size = static_cast<uint32_t>(desc.uvOffset) +
+        static_cast<uint32_t>(desc.stride) * ((static_cast<uint32_t>(desc.height) + 1) / 2);
+    frame.context = nullptr;
+    return frame;
+}
+
+static SurfaceBuffer* BuildThumbnailSurfaceBuffer(const ThumbnailFrameDesc& desc, int32_t& err)
+{
+    err = MSERR_NO_MEMORY;
+    SurfaceBuffer* surfaceBuffer = SurfaceBuffer::CreateSurfaceBuffer(nullptr);
+    if (surfaceBuffer == nullptr) {
+        MEDIA_LOGE("[MDK-0314] create surface buffer fail");
+        return nullptr;
+    }
+    GraphicFrame frame = BuildThumbnailFrame(desc);
+    if (surfaceBuffer->SetFrame(frame) != 0) {
+        (void)SurfaceBuffer::DestroySurfaceBuffer(surfaceBuffer);
+        MEDIA_LOGE("[MDK-0314] set frame fail");
+        err = MSERR_INVALID_PARAM;
+        return nullptr;
+    }
+    err = MSERR_OK;
+    return surfaceBuffer;
+}
+
+int32_t MediaClient::ExtractThumbnail(int32_t instanceId, int64_t timePointMs,
+                                      SurfaceBuffer*& outSurfaceBuffer)
+{
+    outSurfaceBuffer = nullptr;
     std::vector<uint8_t> payload;
     const uint8_t* p = reinterpret_cast<const uint8_t*>(&timePointMs);
     payload.insert(payload.end(), p, p + sizeof(timePointMs));
     MessageParcel resp;
     int32_t ret = SendAndWaitPayload(MSG_EXTRACT_THUMBNAIL, instanceId, payload, resp,
-                                     EXTRACT_WAIT_TIMEOUT_MS);
+                                      EXTRACT_WAIT_TIMEOUT_MS);
     MEDIA_LOGI("[MDK-0314] ExtractThumbnail id=%d ret=%d", instanceId, ret);
     if (ret != MSERR_OK || resp.result != MSERR_OK) {
         return ret == MSERR_OK ? resp.result : ret;
     }
     size_t pos = 0;
-    int32_t width = 0;
-    int32_t height = 0;
-    int32_t stride = 0;
+    ThumbnailFrameDesc desc {};
     int32_t mode = 0;
-    int32_t uvOffset = 0;
-    int64_t virAddr = 0;
-    int64_t phyAddr = 0;
-    if (!ReadPayloadI32(resp.payload, pos, width) || !ReadPayloadI32(resp.payload, pos, height) ||
-        !ReadPayloadI32(resp.payload, pos, stride) || !ReadPayloadI32(resp.payload, pos, mode) ||
-        !ReadPayloadI32(resp.payload, pos, uvOffset) ||
-        !ReadPayloadI64(resp.payload, pos, virAddr) || !ReadPayloadI64(resp.payload, pos, phyAddr)) {
-            return MSERR_IPC_FAIL;
+    if (!ReadPayloadI32(resp.payload, pos, desc.width) || !ReadPayloadI32(resp.payload, pos, desc.height) ||
+        !ReadPayloadI32(resp.payload, pos, desc.stride) || !ReadPayloadI32(resp.payload, pos, mode) ||
+        !ReadPayloadI32(resp.payload, pos, desc.uvOffset) ||
+        !ReadPayloadI64(resp.payload, pos, desc.virAddr) || !ReadPayloadI64(resp.payload, pos, desc.phyAddr)) {
+        return MSERR_IPC_FAIL;
     }
-    outBufferInfo = BufferInfo{};
-    outBufferInfo.width = static_cast<uint16_t>(width);
-    outBufferInfo.height = static_cast<uint16_t>(height);
-    outBufferInfo.stride = static_cast<uint32_t>(stride);
-    outBufferInfo.mode = static_cast<ColorMode>(mode);
-    outBufferInfo.offset = static_cast<uint32_t>(uvOffset);
-
-    outBufferInfo.virAddr = reinterpret_cast<void*>(static_cast<uintptr_t>(virAddr));
-    outBufferInfo.phyAddr = reinterpret_cast<void*>(static_cast<uintptr_t>(phyAddr));
-    outBufferInfo.rect = {0, 0, static_cast<int16_t>(width - 1), static_cast<int16_t>(height - 1)};
-    return MSERR_OK;
+    // The mode field is kept only for serialization compatibility; the format is fixed NV12.
+    (void)mode;
+    int32_t err = MSERR_OK;
+    outSurfaceBuffer = BuildThumbnailSurfaceBuffer(desc, err);
+    return err;
 }
 
-} // namespace Media 
+} // namespace Media
 } // namespace OHOS

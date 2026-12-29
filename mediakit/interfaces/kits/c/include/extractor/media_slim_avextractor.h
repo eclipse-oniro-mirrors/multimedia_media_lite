@@ -34,6 +34,9 @@
 #include "media_slim_common.h"
 #include "media_slim_avsource.h"
 #include "media_slim_format.h"
+#include "surface_buffer.h"
+
+typedef OHOS::SurfaceBuffer Surface_Buffer;
 
 #ifdef __cplusplus
 extern "C" {
@@ -53,7 +56,8 @@ typedef struct MediaSlim_AVExtractor MediaSlim_AVExtractor;
  * @param data 返回的媒体基本属性信息集合。
  * @param userData 用户上下文。
  */
-typedef void (*MediaSlim_AVExtractor_MediaBaseInfoCallback)(MediaSlimErrorCode result, MediaSlim_Format *data, void *userData);
+typedef void (*MediaSlim_AVExtractor_MediaBaseInfoCallback)(
+    MediaSlimErrorCode result, MediaSlim_Format *data, void *userData);
 
 /**
  * @brief 播放内容切换回调，对应 Callback<string>。
@@ -64,7 +68,8 @@ typedef void (*MediaSlim_AVExtractor_MediaBaseInfoCallback)(MediaSlimErrorCode r
  * @param frame 帧信息。
  * @param userData 用户上下文。
  */
-typedef void (*MediaSlim_AVExtractor_FrameInfoCallback)((MediaSlimErrorCode result, Surface_buffer* frame, void *userData);
+typedef void (*MediaSlim_AVExtractor_FrameInfoCallback)(
+    MediaSlimErrorCode result, Surface_Buffer* frame, void *userData);
 /* ========================================================================== */
 /* 接口定义                                                                    */
 /* ========================================================================== */
@@ -80,7 +85,7 @@ MediaSlim_AVExtractor* MediaSlim_AVExtractor_Create( );
 /**
  * @brief 设置要抽取的媒体源，对应 JS 方法 AVExtractor.setMediaSource()。
  * @param extractor 提取器句柄。
- * @param source 媒体源句柄，必须配置 URL，调用方需保证其在提取期间有效。
+ * @param url 媒体源路径，必须为本地文件路径。
  * @return 错误码。可能取值：
  *     - MEDIA_SLIM_AVERR_INVALID_PARAM (37100001)：参数值错误，仅支持本地文件抽取。
  *     - MEDIA_SLIM_AVERR_SESSION_NOT_EXIST (37100002)：会话不存在。
@@ -101,7 +106,7 @@ MediaSlimErrorCode MediaSlim_AVExtractor_SetMediaSource(MediaSlim_AVExtractor *e
  *     - MEDIA_SLIM_AVERR_ILLEGAL_STATE (37100004)：非法状态，需先调用 SetMediaSource()。
  */
 MediaSlimErrorCode MediaSlim_AVExtractor_GetMediaBaseInfo(
-    MediaSlim_AVExtractor *extractor,  MediaSlim_AVExtractor_MediaBaseInfoCallback callback, void *userData);
+    MediaSlim_AVExtractor *extractor, MediaSlim_AVExtractor_MediaBaseInfoCallback callback, void *userData);
 
 /**
  * @brief 获取指定时间点的帧图像，对应 JS 方法 AVExtractor.getFramebyTime()。
@@ -118,7 +123,7 @@ MediaSlimErrorCode MediaSlim_AVExtractor_GetMediaBaseInfo(
  *     - MEDIA_SLIM_AVERR_ILLEGAL_STATE (37100004)：非法状态，需先调用 SetMediaSource()。
  */
 MediaSlimErrorCode MediaSlim_AVExtractor_GetFrameByTime(
-	MediaSlim_AVExtractor *extractor, int32_t timeMs, MediaSlim_AVExtractor_FrameInfoCallback callback, void *userData);
+    MediaSlim_AVExtractor *extractor, int32_t timeMs, MediaSlim_AVExtractor_FrameInfoCallback callback, void *userData);
 
 /**
  * @brief 重置提取器，对应 JS 方法 AVExtractor.reset()。
@@ -140,6 +145,30 @@ MediaSlimErrorCode MediaSlim_AVExtractor_Reset(MediaSlim_AVExtractor *extractor)
  * @return 错误码。
  */
 MediaSlimErrorCode MediaSlim_AVExtractor_Release(MediaSlim_AVExtractor *extractor);
+
+/**
+ * @brief 读取帧缓冲的几何信息，对应图形栈 SurfaceBuffer 的帧描述。
+ *
+ * 读取 MediaSlim_AVExtractor_FrameInfoCallback 回调返回的帧句柄。
+ *
+ * @param frame 帧缓冲句柄。
+ * @param width 出参，帧宽度（像素）。
+ * @param height 出参，帧高度（像素）。
+ * @param stride 出参，行跨度（字节）。
+ * @param virAddr 出参，帧虚拟地址。
+ * @return 错误码。可能取值：
+ *     - MEDIA_SLIM_AVERR_INVALID_PARAM (37100001)：参数值错误。
+ *     - MEDIA_SLIM_AVERR_UNSPECIFIED_ERROR (37100003)：内部执行出错。
+ */
+MediaSlimErrorCode MediaSlim_SurfaceBuffer_GetFrameDesc(Surface_Buffer *frame,
+    uint32_t *width, uint32_t *height, uint32_t *stride, void **virAddr);
+
+/**
+ * @brief 释放帧缓冲，调用后请勿再使用该句柄。
+ *
+ * @param frame 帧缓冲句柄。
+ */
+void MediaSlim_SurfaceBuffer_Destroy(Surface_Buffer *frame);
 
 #ifdef __cplusplus
 }

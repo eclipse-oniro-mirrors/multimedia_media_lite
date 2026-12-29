@@ -13,8 +13,8 @@
  * limitations under the License.
  */
 
-#ifndef OHOS_MEDIA_MEDIakit_FRAMEWORK_CLIENT_MEDIA_CLIENT_H
-#define OHOS_MEDIA_MEDIakit_FRAMEWORK_CLIENT_MEDIA_CLIENT_H
+#ifndef OHOS_MEDIA_MEDIAKIT_FRAMEWORK_CLIENT_MEDIA_CLIENT_H
+#define OHOS_MEDIA_MEDIAKIT_FRAMEWORK_CLIENT_MEDIA_CLIENT_H
 
 #include "imessage_transceiver.h"
 #include "media_info.h"
@@ -27,19 +27,18 @@
 #include <mutex>
 
 namespace OHOS {
+class SurfaceBuffer;
+
 namespace Media {
 
 // Client-side stub that translates Inner API calls into messages and waits
-// for the daemon's response (design 3.2.2). In single-process mode the same
-// IntraProcMessenger instance is shared with MediaDaemon; in multi-process
-// mode the client connects to the daemon via IpcMessenger.
+// for the daemon's response.
 class MediaClient : public IMessageReceiver {
 public:
     static MediaClient& GetInstance();
 
     // Inject the messenger used to reach the daemon. Must be called before
-    // any Create/Release/Query call. The client installs itself as the
-    // messenger's receiver so that responses are routed here.
+    // any Create/Release/Query call.
     void SetMessenger(std::shared_ptr<IMessageTransceiver> messenger);
 
     int32_t CreatePlayer(int32_t& outInstanceId);
@@ -49,14 +48,13 @@ public:
     int32_t QueryInstance(int32_t instanceId, InstanceInfo& outInfo);
     int32_t QueryAllInstances(std::vector<InstanceInfo>& outInfos);
 
-    // 请求指定 instanceId 的媒体基本属性（SR20260920846441）。
-    // 将文件路径序列化进消息负载，并从响应中解码 MediaInfo。
-    // 返回 MediaInfoErrCode（正值）或 MSERR_*（负值）。
+    // Requests the basic media info of an instanceId.
+    // Returns MediaInfoErrCode (positive) or MSERR_* (negative).
     int32_t GetMediaInfo(int32_t instanceId, const std::string& filePath, MediaInfo& outInfo);
 
-    // SR20260920846006: thumbnail scenario entry points.
+    // Thumbnail scenario entry points.
     int32_t InitExtractor(int32_t instanceId, const std::string& filePath, ExtractMode mode);
-    int32_t ExtractThumbnail(int32_t instanceId, int64_t timePointMs, BufferInfo& outBufferInfo);
+    int32_t ExtractThumbnail(int32_t instanceId, int64_t timePointMs, SurfaceBuffer*& outSurfaceBuffer);
 
     // IMessageReceiver: invoked by the messenger for inbound responses /
     // notifications. Wakes any pending synchronous caller.
@@ -70,7 +68,7 @@ private:
 
     static constexpr int32_t SEND_WAIT_TIMEOUT_MS = 2000;
 
-    // payload 为可选请求负载（如 MSG_GET_MEDIA_INFO 携带的文件路径）
+    // payload is the optional request payload (e.g. the file path for MSG_GET_MEDIA_INFO).
     int32_t SendAndWait(int32_t msgId, int32_t instanceId, MessageParcel& resp,
                         const std::vector<uint8_t>& payload = {});
     int32_t SendAndWaitPayload(int32_t msgId, int32_t instanceId,
@@ -90,4 +88,4 @@ private:
 } // namespace Media
 } // namespace OHOS
 
-#endif // OHOS_MEDIA_MEDIakit_FRAMEWORK_CLIENT_MEDIA_CLIENT_H
+#endif // OHOS_MEDIA_MEDIAKIT_FRAMEWORK_CLIENT_MEDIA_CLIENT_H

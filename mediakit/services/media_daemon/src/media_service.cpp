@@ -20,10 +20,11 @@
 #include "media_errors.h"
 #include "media_log.h"
 
+// Compile-time single-instance switch.
 #if defined(MEDIA_LITE_SINGLE_INSTANCE) && (MEDIA_LITE_SINGLE_INSTANCE == 1)
-#define MEDIakit_SINGLE_INSTANCE_ENABLED 1
+#define MEDIAKIT_SINGLE_INSTANCE_ENABLED 1
 #else
-#define MEDIakit_SINGLE_INSTANCE_ENABLED 0
+#define MEDIAKIT_SINGLE_INSTANCE_ENABLED 0
 #endif
 
 namespace OHOS{
@@ -37,8 +38,8 @@ namespace {
 MediaService::MediaService()
     : factory_(CreateDefaultInstanceFactory())
 {
-    MEDIA_LOGI("[MDK-0100] MediaService ctor, singleInstace=%d",
-                MEDIakit_SINGLE_INSTANCE_ENABLED);
+    MEDIA_LOGI("[MDK-0100] MediaService ctor, singleInstance=%d",
+               MEDIAKIT_SINGLE_INSTANCE_ENABLED);
 }
 
 MediaService& MediaService::GetInstance()
@@ -49,7 +50,7 @@ MediaService& MediaService::GetInstance()
 
 bool MediaService::IsSingleInstanceMode() const
 {
-    return MEDIakit_SINGLE_INSTANCE_ENABLED != 0;
+    return MEDIAKIT_SINGLE_INSTANCE_ENABLED != 0;
 }
 
 int32_t MediaService::CheckSingleInstanceConstraint(InstanceType type, bool isBackground) const
@@ -93,6 +94,7 @@ int32_t MediaService::CreateInstance(InstanceType type, const std::string& owner
         return check;
     }
 
+    // Replace an existing instance of the same type; other types coexist.
     if (IsSingleInstanceMode()) {
         for (auto it = instances_.begin(); it != instances_.end(); ++it) {
             if (it->second == nullptr || it->second->GetInfo().type != type) {
