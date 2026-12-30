@@ -26,15 +26,50 @@ config("media_daemon_config") {
   ]
 }
 
+if (media_lite_use_audio_lite) {
+source_set("media_recorder_real_audio") {
+  sources = ["../instances/recorder/src/recorder_audio_capturer_source.cpp"]
+
+  include_dirs = [
+    "../instances/recorder/include",
+    "../../common/log",
+    "../../common/error",
+    "//base/hiviewdfx/hilog_lite/interfaces/native/kits/hilog_lite",
+    "//foundation/multimedia/audio_lite/interfaces/innerkits",
+    "//foundation/multimedia/audio_lite/interfaces/kits",
+    "//vendor/huawei/drivers/peripheral/bsp_wear/interfaces",
+  ]
+
+  if (media_lite_use_audio_lite) {
+    defines = ["MEDIA_LITE_USE_AUDIO_LITE=1"]
+    if (media_lite_uart_log) {
+      defines += ["MEDIA_LITE_UART_LOG=1"]
+    }
+    deps = [
+      "//foundation/multimedia/audio_lite/frameworks:audio_capturer_lite",
+      "//foundation/multimedia/audio_lite/frameworks:audio_system_manager_lite",
+    ]
+  } else {
+    defines = ["MEDIA_LITE_USE_AUDIO_LITE=0"]
+  }
+}
+
 static_library("media_daemon") {
   sources = [
     "src/instance_factory.cpp",
     "src/media_daemon.cpp",
     "src/media_daemon_reg.cpp",
     "src/media_service.cpp",
+    "src/recorder_controller.cpp",
+    "src/recording_listener_registry.cpp",
     "src/so_loader.cpp",
     "../instances/player/src/av_player_instance.cpp",
-    "../instances/recorder/src/av_recorder_instance.cpp",
+    "../instances/recorder/src/av_recorder_lite_instance.cpp",
+    "../instances/recorder/src/media_pipeline.cpp",
+    "../instances/recorder/src/scan_annexb_keyframe.cpp",
+    "../instances/recorder/src/recorder_engine.cpp",
+    "../instances/recorder/src/recorder_venc_hal_encoder.cpp",
+    "../instances/recorder/src/record_surface_lite.cpp",
     "../instances/extractor/src/av_extractor_instance.cpp",
     # Extractor engine: factory plus the FFmpeg-based engine.
     # CreateMediaExtractor/FFmpegDemuxer symbols are referenced by
@@ -55,6 +90,15 @@ static_library("media_daemon") {
   # Link the client static library so MediaClient::CreatePlayer etc. resolve.
   deps = [ "//foundation/multimedia/media_lite/mediakit/frameworks/mediakit/client:media_client" ]
 
+  if (media_lite_use_audio_lite) {
+    deps += [":media_recorder_real_audio"]
+  }
+
+  deps += [
+    "//foundation/ability/ability_lite/services/abilitymgr_lite:abilityms",
+    "//foundation/bundlemanger/bundle_framework_lite/frameworks/bundle_lite:bundle",
+  ]
+
   # MediaServiceReg bootstraps the IntraProcMessengerPair and wires both ends
   # (daemon + client) in single-process mode, so the daemon target needs the
   # client's header path. The dependency is private to avoid a cycle:
@@ -62,6 +106,9 @@ static_library("media_daemon") {
   include_dirs = [
     "//foundation/multimedia/media_lite/mediakit/frameworks/mediakit/client/include",
     "//foundation/multimedia/media_lite/mediakit/interfaces/innerkits",
+    "//foundation/multimedia/media_lite/mediakit/interfaces/kits/c/include/common",
+    "//foundation/multimedia/media_lite/mediakit/interfaces/kits/c/include/recorder",
+    "//foundation/multimedia/media_lite/mediakit/interfaces/kits/c/include/extractor",
     "//vendor/huawei/drivers/peripheral/bsp_wear/interfaces",
     # ohos_init.h provides the SYSEX_SERVICE_INIT macro used by
     # media_daemon_reg.cpp to register MediaServiceReg into the boot flow.
@@ -75,7 +122,18 @@ static_library("media_daemon") {
   defines = []
   # Primary engine: full FFmpegDemuxer linked against the in-tree
   # lite FFmpeg static libraries.
+
+  if (media_lite_avrecorder_test) {
+    defines += ["MEDIA_LITE_AVRECORDER_TEST=1"]
+  } else {
+    defines += ["MEDIA_LITE_AVRECORDER_TEST=0"]
+  }
+  defines += ["MEDIA_LITE_USE_VIDEO_POOL=1"]
+  include_dirs += [
+    "//vendor/huawei/domains/wearable/platform/utils/memory",
+  ]
   deps += [
+    "//third_party/bounds_checking_function:libsec_static",
     # Shared FfmpegAdapter wrapper from mediakit/ffmpeg_demuxer
     # (8KB probesize, 4KB IO buffer).
     "//foundation/multimedia/media_lite/mediakit/ffmpeg_demuxer:media_ffmpeg_demuxer",
@@ -92,5 +150,101 @@ static_library("media_daemon") {
     defines += [ "MEDIA_LITE_SINGLE_INSTANCE=1" ]
   } else {
     defines += [ "MEDIA_LITE_SINGLE_INSTANCE=0" ]
+  }
+
+  if (media_lite_recorder_mock_pipeline) {
+    defines += ["MEDIA_LITE_RECORDER_MOCK_PIPELINE=1"]
+  }
+  if (media_lite_recorder_mock_aac_direct) {
+    defines += ["MEDIA_LITE_RECORDER_MOCK_AAC_DIRECT=1"]
+  }
+  if (media_lite_recorder_mock_es_video) {
+    defines += ["MEDIA_LITE_RECORDER_MOCK_ES_VIDEO=1"]
+  }
+  if (media_lite_recorder_selftest_es_file) {
+    defines += ["MEDIA_LITE_RECORDER_SELFTEST_ES_FILE=1"]
+  }
+  if (media_lite_use_surface_lite) {
+    defines += ["MEDIA_LITE_USE_SURFACE_LITE=1"]
+    include_dirs += [
+      "//foundation/graphic/surface_lite/interfaces/innerkits",
+      "//foundation/graphic/surface_lite/interfaces/kits",
+    ]
+    deps += ["//foundation/graphic/surface_lite:surface"]
+  } else {
+    defines += ["MEDIA_LITE_USE_SURFACE_LITE=0"]
+  }
+  if (media_lite_use_audio_lite) {
+    defines += ["MEDIA_LITE_USE_AUDIO_LITE=1"]
+    include_dirs += [
+      "//foundation/multimedia/audio_lite/services/impl/audio_encoder/include",
+      "//foundation/multimedia/audio_lite/interfaces/kits",
+    ]
+
+    if (media_lite_audio_lite_aac_encoder) {
+      defines += ["MEDIA_LITE_AUDIO_LITE_AAC_ENCODER=1"]
+    } else {
+      defines += ["MEDIA_LITE_AUDIO_LITE_AAC_ENCODER=0"]
+    }
+  } else {
+    defines += ["MEDIA_LITE_USE_AUDIO_LITE=0"]
+    defines += ["MEDIA_LITE_AUDIO_LITE_AAC_ENCODER=0"]
+  }
+
+  if (media_lite_use_venc_hal) {
+    defines += ["MEDIA_LITE_USE_VENC_HAL=1"]
+    include_dirs += [
+      "//vendor/huawei/drivers/peripheral/video_wear/venc",
+      "//vendor/huawei/drivers/peripheral/video_wear",
+      "//foundation/graphic/graphic_utils_lite/interfaces/kits",
+    ]
+    deps += ["//vendor/huawei/drivers/peripheral/video_wear:driver_video_wear_static"]
+  } else {
+    defines += ["MEDIA_LITE_USE_VENC_HAL=0"]
+  }
+
+  if (media_lite_uart_log) {
+    defines += ["MEDIA_LITE_UART_LOG=1"]
+  } else {
+    defines += ["MEDIA_LITE_UART_LOG=0"]
+  }
+  if (media_lite_use_ffmpeg_muxer) {
+    defines += ["MEDIA_LITE_USE_FFMPEG_MUXER=1"]
+    sources += ["../instances/recorder/src/ffmpeg_media_muxer.cpp"]
+    deps += ["//foundation/multimedia/media_lite/mediakit/ffmpeg_adapter:media_ffmpeg_adapter"]
+  } else {
+    defines += ["MEDIA_LITE_USE_FFMPEG_MUXER=0"]
+  }
+  if (media_lite_recorder_selftest || media_lite_recorder_selftest_yuv) {
+    sources += [
+      "../../test/recorder_test/device/recorder_selftest.cpp",
+      "../../test/recorder_test/device/recorder_selftest_yuv.cpp",
+    ]
+    deps += ["//foundation/multimedia/media_lite/mediakit/ffmpeg_demuxer:media_ffmpeg_demuxer"]
+  }
+  if (media_lite_recorder_selftest) {
+    defines += ["MEDIA_LITE_RECORDER_SELFTEST=1"]
+  }
+  if (media_lite_recorder_selftest_yuv) {
+    defines += ["MEDIA_LITE_RECORDER_SELFTEST_YUV=1"]
+  }
+  if (media_lite_recorder_real_audio_test && media_lite_use_audio_lite) {
+    defines += ["MEDIA_LITE_RECORDER_REAL_AUDIO_TEST=1"]
+  }
+  if (media_lite_recorder_boot_selftest) {
+    defines += ["MEDIA_LITE_RECORDER_BOOT_SELFTEST=1"]
+    sources += ["../../test/recorder_test/device/recorder_ongoing_ctrl_selftest.cpp"]
+  }
+  if (media_lite_avrecorder_test) {
+    sources += [
+      "../../test/recorder_test/device/recorder_test_reg.cpp",
+      "../../test/recorder_test/recorder_mock_sources.cpp",
+    ]
+    include_dirs += ["../../test/recorder_test"]
+  }
+  if (os_level != "mini") {
+    defines += ["MEDIA_LITE_USE_PERMISSION_LITE=1"]
+    include_dirs += ["//base/security/permission_lite/interfaces/kits"]
+    deps += ["//base/security/permission_lite/services/pms_client:pms_client"]
   }
 }

@@ -56,6 +56,16 @@ void IntraProcMessenger::OnReceive(const MessageParcel& msg)
     (void)msg;
 }
 
+int32_t IntraProcMessenger::PostToSelf(const MessageParcel& msg)
+{
+    if (pair_ == nullptr) {
+        MEDIA_LOGE("[MDK-0211] intra post-to-self rejected, no pair");
+        return MSERR_SERVICE_UNAVAILABLE;
+    }
+    pair_->Post(side_, msg);
+    return MSERR_OK;
+}
+
 bool IntraProcMessenger::WaitAndPop(MessageParcel& out, int32_t timeoutMs)
 {
     if (pair_ == nullptr) {
