@@ -27,12 +27,9 @@ namespace OHOS {
 namespace Media {
 
 namespace {
-constexpr int32_t VDEC_TIMEOUT_MS = 500; // design 6.1: single extraction <= 500ms
+constexpr int32_t VDEC_TIMEOUT_MS = 500; // upper bound for one extraction
 constexpr uint32_t VDEC_ALIGN = 16;
 
-// HAL_VdecInit/DeInit are global; refcount so parallel sessions stay safe.
-// Atomic: multiple AVExtractorInstance worker threads may Init/Release
-// concurrently, a plain int would race and could tear down the global HAL.
 std::atomic<int32_t>& HalInitRef()
 {
     static std::atomic<int32_t> ref {0};
@@ -65,19 +62,6 @@ int32_t CheckDecodeCapability(int32_t width, int32_t height, int32_t frameRate)
             h264Cap.width.minVal, h264Cap.width.maxVal, h264Cap.height.minVal, h264Cap.height.maxVal);
         return MSERR_FORMAT_NOT_SUPPORTED;
     }
-    // Complete the capability check against the board table
-    // (g_hi1a21VdecCapability in vendor/.../video/video_config.c): the
-    // width/height range above alone lets oversized streams through
-    // (verified: 1080x720 fits the 1280x720 table range and passed init,
-    // then exhausted the board heap and crashed), while the same table also
-    // declares frameRate.maxVal=30 and maxLevelIdc=31 (H.264 Level 3.1,
-    // 720p30). Enforce both dimensions:
-    //  - stream frame rate within the table max (the 60 fps test streams are
-    //    the ones that failed decode with 5400103 or crashed the board);
-    //  - pixel throughput within the 720p30 level ceiling
-    //    (1280x720@30 = 27.6 Mpx/s).
-    // frameRate <= 0 (unknown at demux level) keeps the width/height-only
-    // check, matching the previous behavior.
     if (frameRate > 0) {
         if (static_cast<uint32_t>(frameRate) > h264Cap.frameRate.maxVal) {
             MEDIA_LOGE("frame rate %d over capability max %u (%dx%d)", frameRate,
@@ -130,8 +114,6 @@ int32_t ConfigureHalSession(uint32_t handle, int32_t width, int32_t height)
 
 int32_t StartHalSession(uint32_t& handle, int32_t width, int32_t height)
 {
-    // Claim the ref slot first so concurrent sessions never both see 0 and
-    // double-init (or both miss the 0->1 transition and skip init entirely).
     if (HalInitRef().fetch_add(1) == 0 && HAL_VdecInit() != 0) {
         (void)HalInitRef().fetch_sub(1);
         MEDIA_LOGE("[MDK-0210] HAL_VdecInit fail");
@@ -220,10 +202,42 @@ size_t CalcYSize(const VdecHalBuffer& frame, int32_t stride, int32_t height)
     if (frame.offset > 0) {
         return static_cast<size_t>(frame.offset);
     }
-    // Fallback heuristic when the driver leaves offset empty; the result is
-    // validated against the frame buffer size by the caller before use.
     size_t alignedHeight = (static_cast<size_t>(height) + VDEC_ALIGN - 1) / VDEC_ALIGN * VDEC_ALIGN;
     return static_cast<size_t>(stride) * alignedHeight;
+}
+
+static void LogFrameDiagnostics(const YuvBuffer& output, const Sample& sample, size_t frameSize)
+{
+    uint32_t yChecksum = 2166136261U; // FNV-1a 32 位哈希的初始偏移基准值（0x811C9DC5）
+    const size_t yBytes = static_cast<size_t>(output.stride) * static_cast<size_t>(output.height);
+    const uint8_t* yPtr = output.yPlane;
+    for (size_t i = 0; i < yBytes; ++i) {
+        yChecksum ^= yPtr[i]; // 将当前字节异或进哈希值
+        yChecksum *= 16777619U; // FNV-1a 32 位哈希的质数乘因子（0x01000193）
+    }
+    static int64_t lastPtsUs = -1;
+    static uint64_t lastPhyAddr = 0;
+    static uint32_t lastChecksum = 0;
+    MEDIA_LOGI("[MDK-021c] frame pts=%lldus size=%d phy=0x%llx vir=0x%llx",
+               static_cast<long long>(sample.ptsUs), sample.size,
+               static_cast<unsigned long long>(output.phyAddr),
+               static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(output.yPlane)));
+    MEDIA_LOGI("[MDK-021c] geometry stride=%d uvOffset=%d frameSize=%u ySum=0x%08x",
+               output.stride, output.uvOffset, static_cast<uint32_t>(frameSize), yChecksum);
+    if (lastPtsUs >= 0 && lastPtsUs != sample.ptsUs) {
+        if (lastPhyAddr == output.phyAddr) {
+            MEDIA_LOGE("[MDK-021d] same buffer reused for different pts prev=%lldus cur=%lldus phy=0x%llx",
+                       static_cast<long long>(lastPtsUs), static_cast<long long>(sample.ptsUs),
+                       static_cast<unsigned long long>(output.phyAddr));
+        }
+        if (lastChecksum == yChecksum) {
+            MEDIA_LOGE("[MDK-021e] identical Y content for different pts prev=%lldus cur=%lldus ySum=0x%08x",
+                       static_cast<long long>(lastPtsUs), static_cast<long long>(sample.ptsUs), yChecksum);
+        }
+    }
+    lastPtsUs = sample.ptsUs;
+    lastPhyAddr = output.phyAddr;
+    lastChecksum = yChecksum;
 }
 
 bool BuildYuvOutput(const VdecHalBuffer& frame, const Sample& sample,
@@ -243,9 +257,6 @@ bool BuildYuvOutput(const VdecHalBuffer& frame, const Sample& sample,
     // (bmp dump / blit) would run past the buffer.
     const size_t frameSize = static_cast<size_t>(frame.frame.chunks[0].size);
     const size_t uvSize = static_cast<size_t>(stride) * ((static_cast<size_t>(height) + 1) / 2);
-    // SR20260920846006: hi1a21 VDEC 该路径不回填 chunks[0].size（实测恒为 0），
-    // 而 virAddr/offset/width/height/stride 均有效。size>0 时才做边界校验；
-    // size==0 视为驱动未回填，回退 CalcYSize 的 offset 启发式。
     if (frameSize > 0 && (ySize > frameSize || uvSize > frameSize - ySize)) {
         MEDIA_LOGE("[MDK-0219] uv plane out of frame buffer, ySize=%u uvSize=%u frameSize=%u",
                    static_cast<uint32_t>(ySize), static_cast<uint32_t>(uvSize),
@@ -262,14 +273,21 @@ bool BuildYuvOutput(const VdecHalBuffer& frame, const Sample& sample,
         (void)HAL_VdecReleaseBuffer(frameHolder);
         delete frameHolder;
     });
+    if (ySize == 0 || ySize > 0x7FFFFFFFULL) {
+        (void)HAL_VdecReleaseBuffer(frameHolder);
+        delete frameHolder;
+        return false;
+    }
     output.yPlane = static_cast<const uint8_t*>(frame.frame.chunks[0].virAddr);
     output.uvPlane = static_cast<const uint8_t*>(frame.frame.chunks[0].virAddr) + ySize;
+    output.uvOffset = static_cast<int32_t>(ySize);
     output.phyAddr = frame.frame.chunks[0].phyAddr;
     output.stride = stride;
     output.width = width;
     output.height = height;
     output.pixelFormat = YuvFormat::YUV420SP_NV12;
     output.ptsUs = sample.ptsUs;
+    LogFrameDiagnostics(output, sample, frameSize);
     return true;
 }
 } // namespace

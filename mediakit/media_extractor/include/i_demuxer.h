@@ -13,8 +13,8 @@
  * limitations under the License.
  */
 
-#ifndef OHOS_MEDIA_MEDIakit_MEDIA_EXTRACTOR_I_DEMUXER_H
-#define OHOS_MEDIA_MEDIakit_MEDIA_EXTRACTOR_I_DEMUXER_H
+#ifndef OHOS_MEDIA_MEDIAKIT_MEDIA_EXTRACTOR_I_DEMUXER_H
+#define OHOS_MEDIA_MEDIAKIT_MEDIA_EXTRACTOR_I_DEMUXER_H
 
 #include "media_data_types.h"
 
@@ -24,9 +24,9 @@
 namespace OHOS {
 namespace Media {
 
-// Demuxer capability abstraction (SR20260920846006 4.1.2). Shared by the
-// meta-info scenario (SR20260920846441) and the thumbnail scenario; the
-// thumbnail scenario additionally uses ReadKeyFrameSample().
+// Demuxer capability abstraction. Shared by the meta-info scenario and
+// the thumbnail scenario; the thumbnail scenario additionally uses
+// ReadKeyFrameSample().
 class IDemuxer {
 public:
     virtual ~IDemuxer() = default;
@@ -39,4 +39,4 @@ public:
 } // namespace Media
 } // namespace OHOS
 
-#endif // OHOS_MEDIA_MEDIakit_MEDIA_EXTRACTOR_I_DEMUXER_H
+#endif // OHOS_MEDIA_MEDIAKIT_MEDIA_EXTRACTOR_I_DEMUXER_H

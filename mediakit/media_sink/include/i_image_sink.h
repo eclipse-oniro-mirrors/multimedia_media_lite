@@ -19,13 +19,17 @@
 #include "media_data_types.h"
 
 namespace OHOS {
+class SurfaceBuffer;
+
 namespace Media {
 
+// Image output capability abstraction.
 class IImageSink {
 public:
     virtual ~IImageSink() = default;
-
-    virtual int32_t ToBufferInfo(const YuvBuffer& yuv, BufferInfo& bufferInfo) = 0;
+    // Wraps the decoded frame into a SurfaceBuffer (zero-copy) and returns
+    // it via outSurfaceBuffer. The caller must DestroySurfaceBuffer when done.
+    virtual int32_t ToSurfaceBuffer(const YuvBuffer& yuv, SurfaceBuffer*& outSurfaceBuffer) = 0;
 };
 
 } // namespace Media

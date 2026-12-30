@@ -17,7 +17,7 @@ config("media_js_api_config") {
   include_dirs = [ "include" ]
 }
 
-# JS binding for the MediaKit basic framework (SR20260920844778, scenario 2).
+# JS binding for the MediaKit basic framework.
 # media_js_api.cpp depends on the ACE lite JSI headers, so it is only built
 # when the ACE lite engine is part of the product.
 static_library("media_js_api") {
@@ -27,7 +27,7 @@ static_library("media_js_api") {
 
   public_deps = [
     "//foundation/multimedia/media_lite/mediakit/interfaces/innerkits:media_service_client",
-    # bmp_dump.h / DumpBufferInfoToFile: extractThumbnail savePath 可视化验证。
+    # bmp_dump.h / DumpSurfaceBufferToFile for thumbnail savePath verification.
     "//foundation/multimedia/media_lite/mediakit/common:media_common",
   ]
 

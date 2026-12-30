@@ -1,17 +1,17 @@
 /*
-* Copyright (r) 2026 Huawei Device Co., Ltd.
-* Licensed under the Apache License, Version 2.0 (the "License");
-* you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
-*/
+ * Copyright (c) 2026 Huawei Device Co., Ltd.
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 
 #include "media_service.h"
 #include <map>
@@ -28,7 +28,7 @@
 namespace OHOS {
 namespace Media {
 
-struct MediaServiceClient::Impl {
+struct MediaServiceClient::ClientContext {
     void EnsureConnected()
     {
         std::lock_guard<std::mutex> lk(mtx);
@@ -38,8 +38,10 @@ struct MediaServiceClient::Impl {
     std::mutex mtx;
     bool connected = false;
 
+    // AVExtractor instance id -> media source path.
     std::mutex sourceMtx;
     std::map<int32_t, std::string> extractorSources;
+    // Only one extractor instance may be active at a time in browsing scenarios.
     int32_t activeExtractorId = 0;
 
     int32_t DeactivateOtherExtractorLocked(int32_t instanceId)
@@ -54,7 +56,7 @@ struct MediaServiceClient::Impl {
     }
 };
 
-MediaServiceClient::MediaServiceClient() : impl_(std::make_unique<Impl>()) {}
+MediaServiceClient::MediaServiceClient() : context_(std::make_unique<ClientContext>()) {}
 
 MediaServiceClient::~MediaServiceClient() = default;
 
@@ -66,7 +68,7 @@ MediaServiceClient& MediaServiceClient::GetInstance()
 
 int32_t MediaServiceClient::CreateInstance(InstanceType type, int32_t& outInstanceId)
 {
-    impl_->EnsureConnected();
+    context_->EnsureConnected();
     switch (type) {
         case InstanceType::AV_PLAYER:
             return MediaClient::GetInstance().CreatePlayer(outInstanceId);
@@ -81,13 +83,13 @@ int32_t MediaServiceClient::CreateInstance(InstanceType type, int32_t& outInstan
 
 int32_t MediaServiceClient::ReleaseInstance(int32_t instanceId)
 {
-    impl_->EnsureConnected();
+    context_->EnsureConnected();
     int32_t ret = MediaClient::GetInstance().ReleaseInstance(instanceId);
     {
-        std::lock_guard<std::mutex> lk(impl_->sourceMtx);
-        impl_->extractorSources.erase(instanceId);
-        if (impl_->activeExtractorId == instanceId) {
-            impl_->activeExtractorId = 0;
+        std::lock_guard<std::mutex> lk(context_->sourceMtx);
+        context_->extractorSources.erase(instanceId);
+        if (context_->activeExtractorId == instanceId) {
+            context_->activeExtractorId = 0;
         }
     }
     return ret;
@@ -95,13 +97,13 @@ int32_t MediaServiceClient::ReleaseInstance(int32_t instanceId)
 
 int32_t MediaServiceClient::QueryInstance(int32_t instanceId, InstanceInfo& outInfo)
 {
-    impl_->EnsureConnected();
+    context_->EnsureConnected();
     return MediaClient::GetInstance().QueryInstance(instanceId, outInfo);
 }
 
 int32_t MediaServiceClient::QueryAllInstances(std::vector<InstanceInfo>& outInfos)
 {
-    impl_->EnsureConnected();
+    context_->EnsureConnected();
     return MediaClient::GetInstance().QueryAllInstances(outInfos);
 }
 
@@ -114,7 +116,7 @@ int32_t MediaServiceClient::RegisterEventListener(int32_t instanceId, const Even
 
 int32_t MediaServiceClient::GetMediaInfo(const std::string& filePath, MediaInfo& outInfo)
 {
-    impl_->EnsureConnected();
+    context_->EnsureConnected();
     std::vector<InstanceInfo> infos;
     if (MediaClient::GetInstance().QueryAllInstances(infos) == MSERR_OK) {
         for (const auto& info : infos) {
@@ -127,12 +129,15 @@ int32_t MediaServiceClient::GetMediaInfo(const std::string& filePath, MediaInfo&
             if (reuseRet == ERR_OK) {
                 return reuseRet;
             }
+            // Fall back to a temporary instance when reuse fails.
             MEDIA_LOGW("[MDK-0301] reuse extractor fail id=%d ret=%d, fallback to temp instance",
-                        info.instanceId, reuseRet);
+                       info.instanceId, reuseRet);
             break;
         }
     }
     int32_t instanceId = 0;
+    // The single-instance constraint is enforced by MediaService; conflicts
+    // surface as MSERR_ALREADY_EXISTS.
     MEDIA_LOGI("[MDK-0301] IPC create extractor begin path=%s", filePath.c_str());
     int32_t ret = MediaClient::GetInstance().CreateExtractor(instanceId);
     if (ret != MSERR_OK) {
@@ -143,6 +148,7 @@ int32_t MediaServiceClient::GetMediaInfo(const std::string& filePath, MediaInfo&
     MEDIA_LOGI("[MDK-0303] IPC getmediainfo request id=%d path=%s", instanceId, filePath.c_str());
     ret = MediaClient::GetInstance().GetMediaInfo(instanceId, filePath, outInfo);
     MEDIA_LOGI("[MDK-0304] IPC getmediainfo response id=%d ret=%d", instanceId, ret);
+    // Short-lived META_ONLY query: release the instance right away.
     int32_t rel = MediaClient::GetInstance().ReleaseInstance(instanceId);
     if (ret == ERR_OK && rel != MSERR_OK) {
         MEDIA_LOGW("[MDK-0311] release extractor fail ret=%d", rel);
@@ -150,63 +156,6 @@ int32_t MediaServiceClient::GetMediaInfo(const std::string& filePath, MediaInfo&
         MEDIA_LOGI("[MDK-0305] IPC release extractor ok id=%d", instanceId);
     }
     return ret;
-}
-
-int32_t MediaServiceClient::SetExtractorSource(int32_t instanceId, const std::string& source)
-{
-    impl_->EnsureConnected();
-    if ((instanceId <= 0) || source.empty()) {
-        return MSERR_INVALID_VAL;
-    }
-    int32_t oldIdToRelease = 0;
-    {
-        std::lock_guard<std::mutex> lk(impl_->sourceMtx);
-        oldIdToRelease = impl_->DeactivateOtherExtractorLocked(instanceId);
-        impl_->extractorSources.clear();
-        impl_->extractorSources[instanceId] = source;
-        impl_->activeExtractorId = instanceId;
-    }
-    if (oldIdToRelease > 0) {
-        (void)MediaClient::GetInstance().ReleaseInstance(oldIdToRelease);
-    }
-    MEDIA_LOGI("[MDK-0312] set extractor source id=%d path=%s", instanceId, source.c_str());
-    return MSERR_OK;
-}
-
-int32_t MediaServiceClient::GetExtractorMediaInfo(int32_t instanceId, ExtractorMediaInfo& outInfo)
-{
-    impl_->EnsureConnected();
-    std::string source;
-    int32_t oldIdToRelease = 0;
-    {
-        std::lock_guard<std::mutex> lk(impl_->sourceMtx);
-        auto it = impl_->extractorSources.find(instanceId);
-        if (it == impl_->extractorSources.end()) {
-            MEDIA_LOGW("[MDK-0313] extractor source not set id=%d", instanceId);
-            return MSERR_INVALID_VAL;
-        }
-        source = it->second;
-        oldIdToRelease = impl_->DeactivateOtherExtractorLocked(instanceId);
-        impl_->extractorSources.clear();
-        impl_->extractorSources[instanceId] = source;
-        impl_->activeExtractorId = instanceId;
-    }
-    if (oldIdToRelease > 0) {
-        (void)MediaClient::GetInstance().ReleaseInstance(oldIdToRelease);
-    }
-    MediaInfo info;
-    int32_t ret = MediaClient::GetInstance().GetMediaInfo(instanceId, source, info);
-    if (ret != ERR_OK) {
-        return ret;
-    }
-    outInfo.fileType = info.format;
-    outInfo.durationMs = info.duration;
-    outInfo.bitRate = static_cast<uint32_t>(info.bitrate > 0 ? info.bitrate : 0);
-    outInfo.width = static_cast<uint32_t>(info.videoTrack.width > 0 ? info.videoTrack.width : 0);
-    outInfo.height = static_cast<uint32_t>(info.videoTrack.height > 0 ? info.videoTrack.height : 0);
-    outInfo.fps = static_cast<uint32_t>(info.videoTrack.fps > 0 ? info.videoTrack.fps : 0);
-    outInfo.fileSize = info.fileSize;
-    return ERR_OK;
 }
 
 int32_t MediaBrowserInnerApi::GetMediaInfoSync(const std::string& filePath, MediaInfo& info)
@@ -237,15 +186,15 @@ void MediaBrowserInnerApi::GetMediaInfo(const std::string& filePath,
 
 int32_t MediaServiceClient::InitExtractor(int32_t instanceId, const std::string& filePath, ExtractMode mode)
 {
-    impl_->EnsureConnected();
+    context_->EnsureConnected();
     return MediaClient::GetInstance().InitExtractor(instanceId, filePath, mode);
 }
 
 int32_t MediaServiceClient::ExtractThumbnail(int32_t instanceId, int64_t timePointMs,
-                                             BufferInfo& outBufferInfo)
+                                             SurfaceBuffer*& outSurfaceBuffer)
 {
-    impl_->EnsureConnected();
-    return MediaClient::GetInstance().ExtractThumbnail(instanceId, timePointMs, outBufferInfo);
+    context_->EnsureConnected();
+    return MediaClient::GetInstance().ExtractThumbnail(instanceId, timePointMs, outSurfaceBuffer);
 }
 
 } // namespace Media

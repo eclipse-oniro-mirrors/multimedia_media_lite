@@ -13,29 +13,27 @@
  * limitations under the License.
  */
 
-#ifndef OHOS_MEDIA_MEDIakit_MEDIA_SINK_IMAGE_SINK_H
-#define OHOS_MEDIA_MEDIakit_MEDIA_SINK_IMAGE_SINK_H
+#ifndef OHOS_MEDIA_MEDIAKIT_MEDIA_SINK_IMAGE_SINK_H
+#define OHOS_MEDIA_MEDIAKIT_MEDIA_SINK_IMAGE_SINK_H
 
 #include "i_image_sink.h"
 
 namespace OHOS {
 namespace Media {
 
-// Builds the zero-copy BufferInfo descriptor of a decoded YUV420SP (NV12)
-// frame (SR20260920846006 3.2.1 step 7, v7.0.1). Field mapping follows
-// SurfaceView::FrameToBufferInfo (surface_view.cpp:218) so consumers can
-// hand the descriptor straight to BaseGfxEngine::Blit. No pixel data is
-// copied; the frame memory is owned by the AVExtractor session until the
-// next extraction or deinit (review 9.2).
+// Wraps a decoded YUV420SP (NV12) frame into a SurfaceBuffer without
+// copying pixel data. The frame memory is owned by the AVExtractor session
+// until the next extraction or deinit; the returned SurfaceBuffer keeps an
+// owner reference that is released on DestroySurfaceBuffer.
 class ImageSink : public IImageSink {
 public:
     ImageSink() = default;
     ~ImageSink() override = default;
 
-    int32_t ToBufferInfo(const YuvBuffer& yuv, BufferInfo& bufferInfo) override;
+    int32_t ToSurfaceBuffer(const YuvBuffer& yuv, SurfaceBuffer*& outSurfaceBuffer) override;
 };
 
 } // namespace Media
 } // namespace OHOS
 
-#endif // OHOS_MEDIA_MEDIakit_MEDIA_SINK_IMAGE_SINK_H
+#endif // OHOS_MEDIA_MEDIAKIT_MEDIA_SINK_IMAGE_SINK_H

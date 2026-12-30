@@ -20,24 +20,19 @@ config("media_common_config") {
     "thread",
     "log",
     "error",
-    # media_info_serde.h 引用 media_info.h（数据结构定义在 innerkits 头文件中）。
     "//foundation/multimedia/media_lite/mediakit/interfaces/innerkits",
     "//base/hiviewdfx/hilog_lite/interfaces/native/kits/hilog_lite",
-    # graphic BufferInfo: thumbnail output descriptor (SR20260920846006),
-    # field-compatible with SurfaceView::FrameToBufferInfo consumers.
-    # graphic_config dir: product-generated graphic_config.h, needed by the
-    # gfx_utils header chain (heap_base.h).
     "//foundation/graphic/graphic_utils_lite/interfaces/kits",
+    "//foundation/graphic/surface_lite/interfaces/kits",
     "$product_path/graphic_config",
   ]
 }
 
-# Static library preferred for lite environments (design 2.2.3).
+# Static library preferred for lite environments.
 static_library("media_common") {
   sources = [
     "bmp_dump.cpp",
     "error/media_errors.cpp",
-    # MediaInfo 小端序列化/反序列化（SR20260920846441 IPC 消息编解码）。
     "media_info_serde.cpp",
     "message/message_loop.cpp",
     "thread/media_thread.cpp",
@@ -51,15 +46,8 @@ static_library("media_common") {
 
   public_configs = [ ":media_common_config" ]
 
-  # LiteOS single-process builds must allocate the thread stack explicitly:
-  # MediaThread::Start() otherwise falls back to a 1 MiB stack sized for
-  # host/glibc, which fails on LiteOS-M and prevents the media daemon thread
-  # from being created (see media_thread.cpp, MEDIA_LITE_CUSTOM_STACK).
   defines = []
   if (media_lite_single_process) {
     defines += [ "MEDIA_LITE_CUSTOM_STACK=1" ]
   }
-
-  # Numbered log macros are header-only; no extra deps required for the
-  # basic-framework scope.
 }

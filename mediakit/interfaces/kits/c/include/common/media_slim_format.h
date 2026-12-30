@@ -27,6 +27,10 @@
 #define MEDIA_SLIM_FORMAT_H
 
 #include <stdint.h>
+#include <stddef.h>
+#include <stdbool.h>
+
+#include "media_slim_common.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -43,53 +47,56 @@ extern "C" {
 */
 typedef struct MediaSlim_Format MediaSlim_Format;
 
-/** @brief 创建键值容器。@return 成功返回句柄， 失败返回NULL。  */
+
+/** @brief 创建键值容器。@return 成功返回句柄，失败返回 NULL。 */
 MediaSlim_Format *MediaSlim_FormatCreate(void);
 
-/** @brief 销毁键值容器。@param format 容器句柄， 可为NULL。 */
+
+/** @brief 销毁键值容器。@param format 容器句柄，可为 NULL。 */
 void MediaSlim_FormatDestroy(MediaSlim_Format *format);
 
-/*============================================================================== */
-/* 赋值                                                                          */
-/*============================================================================== */
 
-/** @brief 写入 int32 字段。*/
+/* ========================================================================== */
+/* 赋值                                                                    */
+/* ========================================================================== */
+
+/** @brief 写入 int32 字段。 */
 bool MediaSlim_FormatSetInt32(MediaSlim_Format *format, const char *key, int32_t value);
-/** @brief 写入 int64 字段。*/
+/** @brief 写入 int64 字段。 */
 bool MediaSlim_FormatSetInt64(MediaSlim_Format *format, const char *key, int64_t value);
-/** @brief 写入 double 字段。*/
+/** @brief 写入 double 字段。 */
 bool MediaSlim_FormatSetDouble(MediaSlim_Format *format, const char *key, double value);
 
-/** @brief 写入字符串字段（内部拷贝）。*/
+/** @brief 写入字符串字段（内部拷贝）。 */
 bool MediaSlim_FormatSetString(MediaSlim_Format *format, const char *key, const char *value);
-/** @brief 写入二进制字段（内部拷贝）。*/
+/** @brief 写入二进制字段（内部拷贝）。 */
 bool MediaSlim_FormatSetBuffer(MediaSlim_Format *format, const char *key, const void *data, size_t size);
-/** @brief 写入分辨率字段。*/
+/** @brief 写入分辨率字段。 */
 bool MediaSlim_FormatSetRectSize(MediaSlim_Format *format, const char *key, uint32_t width, uint32_t height);
 
-/*============================================================================== */
-/* 读取                                                                          */
-/*============================================================================== */
+/* ========================================================================== */
+/* 读取                                                                    */
+/* ========================================================================== */
 
-/** @brief 读取 int32 字段。*/
+/** @brief 读取 int32 字段。 */
 bool MediaSlim_FormatGetInt32(const MediaSlim_Format *format, const char *key, int32_t *value);
-/** @brief 读取 int64 字段。*/
+/** @brief 读取 int64 字段。 */
 bool MediaSlim_FormatGetInt64(const MediaSlim_Format *format, const char *key, int64_t *value);
-/** @brief 读取 double 字段。*/
+/** @brief 读取 double 字段。 */
 bool MediaSlim_FormatGetDouble(const MediaSlim_Format *format, const char *key, double *value);
-/** @brief 读取字符串字段（返回内部指针，生命周期同容器）。*/
+/** @brief 读取字符串字段（返回内部指针，生命周期同容器）。 */
 bool MediaSlim_FormatGetString(const MediaSlim_Format *format, const char *key, const char **value);
-/** @brief 读取二进制字段（返回内部指针，生命周期同容器）。*/
+/** @brief 读取二进制字段（返回内部指针，生命周期同容器）。 */
 bool MediaSlim_FormatGetBuffer(const MediaSlim_Format *format, const char *key, const void **data, size_t *size);
-/** @brief 读取分辨率字段。*/
+/** @brief 读取分辨率字段。 */
 bool MediaSlim_FormatGetMediaSlim_FormatGetRectSize(
     const MediaSlim_Format *format, const char *key, uint32_t *width, uint32_t *height);
 
-/*============================================================================== */
-/* 遍历                                                                          */
-/*============================================================================== */
+/* ========================================================================== */
+/* 遍历                                                                    */
+/* ========================================================================== */
 
-/** @brief 获取字段数量。*/
+/** @brief 获取字段数量。 */
 uint32_t MediaSlim_FormatGetItemCount(const MediaSlim_Format *format);
 
 /**

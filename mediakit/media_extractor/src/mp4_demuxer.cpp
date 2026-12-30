@@ -92,7 +92,7 @@ void FillMediaInfo(const FfmpegAdapter::DemuxMediaInfo& info, DemuxMediaInfo& ou
             videoStreamDurUs = stream.durationUs;
         }
     }
-    // 个别mp4的mvhd duration 异常偏小，退回视频流时长
+    // Fall back to the video stream duration when mvhd duration is abnormally small.
     if (videoStreamDurUs > 0 && (info.durationUs <= 0 || info.durationUs < videoStreamDurUs)) {
         out.durationMs = videoStreamDurUs / US_PER_MS;
     }
@@ -125,6 +125,8 @@ bool AppendStartCode(ChunkedBuffer& out)
     return out.Append(ANNEXB_START_CODE, ANNEXB_START_CODE_LEN);
 }
 
+// Copies a logical range of the chunked source into the chunked destination
+// without any single allocation above the hardware limit.
 bool AppendRange(const ChunkedBuffer& src, size_t offset, size_t len,
                 ChunkedBuffer& dst, std::vector<uint8_t>& tmp)
 {
@@ -231,6 +233,7 @@ int32_t Mp4Demuxer::BuildKeyFrame(const FfmpegAdapter::FrameInfo& frame,
         return -1;
     }
     if (!hasVclNal) {
+        // SPS/PPS-only samples would stall the decoder; skip and keep searching for a real IDR.
         return 1;
     }
     sample.data = std::move(annexB);
@@ -281,6 +284,7 @@ int32_t Mp4Demuxer::Open(const std::string& filePath)
 int32_t Mp4Demuxer::FindVideoStream(const std::vector<FfmpegAdapter::StreamInfo>& streams,
                                     int32_t& videoIndex) const
 {
+    // Use real stream indices, not list positions, so SelectTrack/SeekTo hit the right track.
     for (const auto& stream : streams) {
         if (stream.type != DemuxMediaType::VIDEO) {
             continue;

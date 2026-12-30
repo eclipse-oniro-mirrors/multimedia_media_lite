@@ -13,8 +13,8 @@
  * limitations under the License.
  */
 
-#ifndef OHOS_MEDIA_MEDIakit_COMMON_MEDIA_DATA_TYPES_H
-#define OHOS_MEDIA_MEDIakit_COMMON_MEDIA_DATA_TYPES_H
+#ifndef OHOS_MEDIA_MEDIAKIT_COMMON_MEDIA_DATA_TYPES_H
+#define OHOS_MEDIA_MEDIAKIT_COMMON_MEDIA_DATA_TYPES_H
 
 #include <cstdint>
 #include <memory>
@@ -22,63 +22,60 @@
 #include <vector>
 
 #include "chunked_buffer.h"
-// ExtractMode / CodeType / TrackInfo / MediaInfo 统一使用第一笔 patch 的
-// media_info.h 定义 (SR20260920846441) ，避免重名冲突。
+// Reuses ExtractMode/CodecType/TrackInfo/MediaInfo from media_info.h
+// to avoid name clashes.
 #include "media_info.h"
-// Graphic BufferInfo /ColorMode: thumbnail output descriptor type
-// (SR20260920846006 v7.0.1).
+// Graphic BufferInfo/ColorMode: thumbnail output descriptor type
 #include "gfx_utils/graphic_buffer.h"
 
 namespace OHOS {
 namespace Media {
-
-// SR20260920846006 3.3 data classes shared by Demuxer / Decoder / Sink / AVExtractor.
 
 enum class ContainerFormat : int32_t {
     UNKNOWN = 0,
     MP4 = 1,
 };
 
-// 缩略图解码流水线使用编码类型（区分 H.264 等）。
-enum class DemuxerCodetype : int32_t {
+// Codec type used by the thumbnail decode pipeline (e.g. H.264).
+enum class DemuxCodecType : int32_t {
     UNKNOWN = 0,
     H264 = 1,
     AAC = 2,
 };
 
-// 缩略图流水线内部的解复用轨道信息 （含解码器所需的 extradata 等
-// 内部字段）；对外 MediaInfo 以 media_info.h 为准。
+// Internal demux track info for the thumbnail pipeline (with decoder
+// extradata); the public MediaInfo lives in media_info.h.
 struct DemuxTrackInfo {
     DemuxCodetype codec = DemuxCodetype::UNKNOWN;
     std::string codecName;
-    int32_t width = 0;
-    int32_t height = 0;
-    int32_t frameRate = 0;
-    int32_t sampleRate = 0;
-    int32_t channels = 0;
-    int64_t durationMs = 0;
+    int32_t width        = 0;
+    int32_t height       = 0;
+    int32_t frameRate    = 0;
+    int32_t sampleRate   = 0;
+    int32_t channels     = 0;
+    int64_t durationMs   = 0;
     // AVCC format extradata (SPS/PPS for H.264), consumed by the decoder.
     std::vector<uint8_t> extraData;
 };
 
-// 缩略图流水线内部的解复用媒体信息。
+// Internal demux media info for the thumbnail pipeline.
 struct DemuxMediaInfo {
     ContainerFormat codec = ContainerFormat::UNKNOWN;
     std::string formatName;
-    int64_t durationMs = 0;
-    int64_t bitRate = 0;
+    int64_t durationMs     = 0;
+    int64_t bitRate        = 0;
     DemuxTrackInfo videoTrack;
     DemuxTrackInfo audioTrack;
-    bool hasVideo = false;
-    bool hasAudio = false;
+    bool hasVideo          = false;
+    bool hasAudio          = false;
 };
 struct Sample {
     // Chunked: an H,264 key frame may exceed the 32 KiB single-allocation
     // hardware limit (see chunked_buffer.h).
     ChunkedBuffer data;
-    int64_t ptsUs = 0;
-    int64_t dtsUs = 0;
-    int32_t size = 0;
+    int64_t ptsUs   = 0;
+    int64_t dtsUs   = 0;
+    int32_t size    = 0;
     bool isKeyFrame = false;
 };
 
@@ -89,35 +86,23 @@ enum class YuvFormat : int32_t {
 };
 
 // Zero-copy decoded-frame view. The backing memory (HAL frame buffer) is
-// ownd by 'owner': it must stay alive while yPlane/uvPlane are read. This
-// avoids copying ~1 MiB of YUV data, which would exceed the 32 KiB
-//single-allocation hardware limit.
-
+// owned by 'owner': it must stay alive while yPlane/uvPlane are read.
 struct YuvBuffer {
-    const uint8_t* yPlane = nullptr;
+    const uint8_t* yPlane  = nullptr;
     const uint8_t* uvPlane = nullptr;
-    // Physical address of the Y plane (VdecBuffer.bufferAddr), aligned with
-    // SurfaceView::FrameToBufferInfo (surface_view.cpp:218): kept so the frame
-    // can later be fed to BaseGfxEngine::Blit without copying.
-    uint64_t phyAddr = 0;
-    int32_t stride = 0;
-    int32_t width = 0;
-    int32_t height = 0;
-    YuvFormat pixelFormat = YuvFormat::UNKNOWN;
-    int64_t ptsUs = 0;
+    // Byte offset from yPlane to uvPlane. The decoder Y plane is row-aligned,
+    // so this can be larger than stride*height (HAL second-plane offset).
+    int32_t uvOffset       = 0;
+    uint64_t phyAddr       = 0;
+    int32_t stride         = 0;
+    int32_t width          = 0;
+    int32_t height         = 0;
+    YuvFormat pixelFormat  = YuvFormat::UNKNOWN;
+    int64_t ptsUs          = 0;
     std::shared_ptr<void> owner;
 };
 
-// SR20260920846006 v7.0.1: the thumbnail output contract is a zero-copy
-// graphic BufferInfo descriptor (same struct the graphocs engine consumes,
-// see SurfaceView::FrameToBufferInfo in
-// vendor/huawei/domains/wearable/common/components/surface_view/src/surface_view.cpp)
-// instead of a copied pixel buffer. liteos_m is a single address space, so
-// virAddr/phyAddr stay valid across the daemon/clinet boundary; the frame
-// memory is owned by the AVExtractor session until the next extraction or
-// deinit. Consumers hand the descriptor straight to BaseGfxEngine::Bit.
-
-} // namespace Media 
+} // namespace Media
 } // namespace OHOS
 
-#endif //OHOS_MEDIA_MEDIakit_COMMON_MEDIA_DATA_TYPES_H
+#endif // OHOS_MEDIA_MEDIAKIT_COMMON_MEDIA_DATA_TYPES_H

@@ -18,6 +18,8 @@
 #include "av_extractor_instance.h"
 #include "hal_uart_api.h"
 #include <cstdio>
+#include "gfx_utils/graphic_frame.h"
+#include "surface_buffer.h"
 #include "media_errors.h"
 #include "media_log.h"
 #if defined(MEDIA_LITE_SINGLE_PROCESS) && (MEDIA_LITE_SINGLE_PROCESS == 1)
@@ -31,7 +33,7 @@ namespace Media {
 
 namespace {
 constexpr const char* DAEMON_THREAD_NAME = "Media_Daemon";
-constexpr size_t DAEMON_STACK_SIZE = 32 * 1024; // design 3.4
+constexpr size_t DAEMON_STACK_SIZE = 32 * 1024; // daemon thread stack size
 
 void AppendI32(MessageParcel& resp, int32_t v)
 {
@@ -130,12 +132,8 @@ int32_t MediaDaemon::Start()
     }
     MEDIA_LOGI("[MDK-0001] daemon starting, singleProc=%d", MEDIA_LITE_SINGLE_PROCESS);
 
-    // Construct the service-side messenger if not injected.
     if (messenger_ == nullptr) {
 #if defined(MEDIA_LITE_SINGLE_PROCESS) && (MEDIA_LITE_SINGLE_PROCESS == 1)
-        // Without an injected pair the daemon has no peer; tests and
-        // production single-process builds must inject a shared
-        // IntraProcMessengerPair-derived end via SetMessenger().
         MEDIA_LOGW("[MDK-0001a] daemon: no messenger injected");
 #else
         auto ipc = std::make_shared<IpcMessenger>();
@@ -200,7 +198,7 @@ void MediaDaemon::Run()
 void MediaDaemon::OnReceive(const MessageParcel& msg)
 {
     // Forward the inbound message to the daemon's loop so that all instance
-    // management happens on the daemon thread (design 3.2.1 / 3.4). In the
+    // management happens on the daemon thread. In the
     // single-process path Run() drains the queue directly and never calls
     // OnReceive, so this branch only runs in multi-process mode.
     loop_.Post(msg);
@@ -284,7 +282,7 @@ void MediaDaemon::HandleQueryAll(const MessageParcel& msg, MessageParcel& resp)
     resp.result = MediaService::GetInstance().QueryAllInstances(all);
     resp.instanceId = static_cast<int32_t>(all.size());
     // Encode [count] then per instance [id type state bg ownerLen owner] so the
-    // client's QueryAllInstances() returns real records (design 4.1.2).
+    // client's QueryAllInstances() returns real records.
     resp.payload.clear();
     AppendI32(resp, static_cast<int32_t>(all.size()));
     for (const auto& info : all) {
@@ -305,7 +303,7 @@ void MediaDaemon::HandleHeartbeat(const MessageParcel& msg, MessageParcel& resp)
 
 void MediaDaemon::HandleGetMediaInfo(const MessageParcel& msg, MessageParcel& resp)
 {
-    // 请求负载解码：[u32 路径长度][路径字节]，畸形负载立即拒绝。
+    // Payload layout: [u32 path length][path bytes]; reject malformed payloads.
     if (msg.payload.size() < sizeof(uint32_t)) {
         MEDIA_LOGW("[MDK-000a] malformed getmediainfo payload inst=%d size=%zu",
                    msg.instanceId, msg.payload.size());
@@ -329,7 +327,7 @@ void MediaDaemon::HandleGetMediaInfo(const MessageParcel& msg, MessageParcel& re
     }
     std::string filePath;
     filePath.assign(reinterpret_cast<const char*>(msg.payload.data() + pos), pathLen);
-    // 仅接受绝对路径且拒绝目录穿越片段。
+    // Accept absolute paths only; reject path traversal.
     if (filePath.empty() || filePath.front() != '/' ||
         filePath.find("..") != std::string::npos) {
         MEDIA_LOGW("[MDK-000b] invalid file path inst=%d", msg.instanceId);
@@ -339,26 +337,26 @@ void MediaDaemon::HandleGetMediaInfo(const MessageParcel& msg, MessageParcel& re
         return;
     }
     MediaInfo info;
-    // 提取在守护线程同步执行（仅解析容器头，< 50ms，design 3.4）
+    // Extraction runs synchronously on the daemon thread (container header only).
     resp.result = MediaService::GetInstance().GetMediaInfo(msg.instanceId, filePath, info);
     resp.payload.clear();
     if (resp.result != ERR_OK) {
-        // 失败时负载为空，客户端按错误码返回。
+        // Empty payload on failure; the client maps the error code.
         resp.msgId = MSG_MEDIA_INFO_RESULT;
         MEDIA_LOGI("[MDK-0010] getmediainfo ret=%d inst=%d", resp.result, msg.instanceId);
         return;
     }
-    // 成功时负载携带序列化后的 MediaInfo。
+    // Payload carries the serialized MediaInfo on success.
     if (!SerializeMediaInfo(info, resp.payload)) {
         MEDIA_LOGE("[MDK-0009] serialize media info fail inst=%d", msg.instanceId);
         resp.result = ERR_NO_MEMORY;
     }
-    // 响应消息类型标记为元信息结果（MSG_MEDIA_INFO_RESULT），requestId 保持不变
+    // Mark the response as MSG_MEDIA_INFO_RESULT; requestId is unchanged.
     resp.msgId = MSG_MEDIA_INFO_RESULT;
     MEDIA_LOGI("[MDK-0010] getmediainfo ret=%d inst=%d", resp.result, msg.instanceId);
 }
 
-// SR20260920846006 3.2.1 step 3-4: init the extractor instance.
+// Init the extractor instance.
 // Req payload: [pathLen][path][mode]. The product links with -fno-rtti, so
 // the instance type is verified via QueryInstance before the static cast.
 void MediaDaemon::HandleExtractorInit(const MessageParcel& msg, MessageParcel& resp)
@@ -389,8 +387,35 @@ void MediaDaemon::HandleExtractorInit(const MessageParcel& msg, MessageParcel& r
     MEDIA_LOGI("[MDK-000e] extractor init id=%d ret=%d", msg.instanceId, resp.result);
 }
 
-// SR20260920846006 3.2.1 step 5-7: extract one thumbnail.
-// Req payload: [timePointMs i64]; resp payload: [w][h][stride][mode][uvOff][vir i64][phy i64].
+static void SerializeThumbnailFrame(SurfaceBuffer* surfaceBuffer, int32_t instanceId,
+                                    MessageParcel& resp)
+{
+#if defined(MEDIA_LITE_SINGLE_PROCESS) && (MEDIA_LITE_SINGLE_PROCESS == 1)
+    GraphicFrame view = GraphicFrame();
+    if (surfaceBuffer->GetFrame(view) != 0) {
+        MEDIA_LOGE("[MDK-0010] get frame fail id=%d", instanceId);
+        resp.result = MSERR_INVALID_PARAM;
+        return;
+    }
+    const uint32_t uvHeight = (view.height + 1U) / 2U;
+    const uint32_t uvSize = view.chunks[0].stride * uvHeight;
+    uint32_t uvOffset = view.chunks[0].stride * view.height;
+    if (view.chunks[0].size >= uvSize) {
+        uvOffset = view.chunks[0].size - uvSize;
+    }
+    AppendI32(resp, static_cast<int32_t>(view.width));
+    AppendI32(resp, static_cast<int32_t>(view.height));
+    AppendI32(resp, static_cast<int32_t>(view.chunks[0].stride));
+    AppendI32(resp, static_cast<int32_t>(ColorMode::YUV420SP));
+    AppendI32(resp, static_cast<int32_t>(uvOffset));
+    AppendI64(resp, static_cast<int64_t>(reinterpret_cast<uintptr_t>(view.chunks[0].virAddr)));
+    AppendI64(resp, static_cast<int64_t>(static_cast<uintptr_t>(view.chunks[0].phyAddr)));
+#else
+    MEDIA_LOGE("[MDK-0010] raw frame pointer IPC unsupported in multi-process build");
+    resp.result = MSERR_OPERATION_NOT_PERM;
+#endif
+}
+
 void MediaDaemon::HandleExtractThumbnail(const MessageParcel& msg, MessageParcel& resp)
 {
     size_t pos = 0;
@@ -400,8 +425,7 @@ void MediaDaemon::HandleExtractThumbnail(const MessageParcel& msg, MessageParcel
         resp.result = MSERR_INSTANCE_NOT_FOUND;
         return;
     }
-    // -fno-rtti build: verify the instance type before the static cast, same
-    // as HandleExtractorInit; a foreign instance type would crash on cast.
+    // Verify the instance type before the static cast (-fno-rtti build).
     InstanceInfo info;
     if (MediaService::GetInstance().QueryInstance(msg.instanceId, info) != MSERR_OK ||
         info.type != InstanceType::AV_EXTRACTOR) {
@@ -413,30 +437,18 @@ void MediaDaemon::HandleExtractThumbnail(const MessageParcel& msg, MessageParcel
         return;
     }
     auto extractor = std::static_pointer_cast<AVExtractorInstance>(inst);
-    BufferInfo bufferInfo;
+    SurfaceBuffer* surfaceBuffer = nullptr;
     HAL_UartDebugPrintf("[MediaDaemon] extract req id=%d timeMs=%lld\r\n",
                         msg.instanceId, static_cast<long long>(timePointMs));
-    resp.result = extractor->ExtractThumbnail(timePointMs, bufferInfo);
+    resp.result = extractor->ExtractThumbnail(timePointMs, surfaceBuffer);
     HAL_UartDebugPrintf("[MediaDaemon] extract done id=%d ret=%d\r\n", msg.instanceId, resp.result);
     resp.payload.clear();
-    if (resp.result == MSERR_OK) {
-#if defined(MEDIA_LITE_SINGLE_PROCESS) && (MEDIA_LITE_SINGLE_PROCESS == 1)
-        // Zero-copy descriptor: liteos_m is a single address space, so the
-        // frame pointers stay valid across the client boundary. Serialized as
-        // [w][h][stride][mode][uvOffset][virAddr][phyAddr] (i64 for pointers).
-        // Multi-process builds must NOT ship raw pointers through IPC: the
-        // addresses would be invalid in the client process.
-        AppendI32(resp, bufferInfo.width);
-        AppendI32(resp, bufferInfo.height);
-        AppendI32(resp, static_cast<int32_t>(bufferInfo.stride));
-        AppendI32(resp, static_cast<int32_t>(bufferInfo.mode));
-        AppendI32(resp, static_cast<int32_t>(bufferInfo.offset));
-        AppendI64(resp, static_cast<int64_t>(reinterpret_cast<uintptr_t>(bufferInfo.virAddr)));
-        AppendI64(resp, static_cast<int64_t>(reinterpret_cast<uintptr_t>(bufferInfo.phyAddr)));
-#else
-        MEDIA_LOGE("[MDK-0010] raw frame pointer IPC unsupported in multi-process build");
-        resp.result = MSERR_OPERATION_NOT_PERM;
-#endif
+    if (resp.result == MSERR_OK && surfaceBuffer != nullptr) {
+        SerializeThumbnailFrame(surfaceBuffer, msg.instanceId, resp);
+    }
+    if (surfaceBuffer != nullptr) {
+        // Pointers cannot cross processes: destroy the wrapper after serialization.
+        (void)SurfaceBuffer::DestroySurfaceBuffer(surfaceBuffer);
     }
     MEDIA_LOGI("[MDK-000f] extract thumbnail id=%d ret=%d", msg.instanceId, resp.result);
 }

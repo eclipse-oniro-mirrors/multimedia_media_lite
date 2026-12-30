@@ -13,14 +13,16 @@
  * limitations under the License.
  */
 
-#ifndef OHOS_MEDIA_MEDIakit_COMMON_ERROR_MEDIA_ERRORS_H
-#define OHOS_MEDIA_MEDIakit_COMMON_ERROR_MEDIA_ERRORS_H
+#ifndef OHOS_MEDIA_MEDIAKIT_COMMON_ERROR_MEDIA_ERRORS_H
+#define OHOS_MEDIA_MEDIAKIT_COMMON_ERROR_MEDIA_ERRORS_H
 
 #include <cstdint>
 
 namespace OHOS {
-
 namespace Media {
+
+// MediaKit service error codes (positive integers, module-specific).
+// Numbered for log correlation.
 enum MediaServiceErrCode : int32_t {
     MSERR_OK                  = 0,
     MSERR_INVALID_VAL         = -1,
@@ -33,8 +35,6 @@ enum MediaServiceErrCode : int32_t {
     MSERR_SO_LOAD_FAIL        = -8,
     MSERR_INVALID_STATE       = -9,
     MSERR_INTERNAL            = -100,
-
-
     MSERR_INVALID_PARAM       = 401,
     MSERR_FILE_OPEN_FAILED    = 5400101,
     MSERR_FORMAT_NOT_SUPPORTED = 5400102,
@@ -44,8 +44,10 @@ enum MediaServiceErrCode : int32_t {
     MSERR_SEEK_FAILED         = 5400106,
 };
 
+// Textual hint used only by DFX tooling, never printed to user logs.
 const char* MediaErrString(int32_t code);
 
-}
-}
-#endif
+} // namespace Media
+} // namespace OHOS
+
+#endif // OHOS_MEDIA_MEDIAKIT_COMMON_ERROR_MEDIA_ERRORS_H

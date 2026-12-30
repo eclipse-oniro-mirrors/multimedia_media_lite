@@ -21,6 +21,9 @@
 namespace OHOS {
 namespace Media {
 
+// H.264 hardware decoder adapter on top of the vendor vdec HAL
+// (video_hal_api.h / video_hal_buffer_api.h), following the HAL request/push/
+// acquire/release pairing.
 class VideoDecoderHal : public IDecoder {
 public:
     VideoDecoderHal() = default;
@@ -38,8 +41,9 @@ private:
     uint32_t handle_ = 0;
     int32_t width_ = 0;
     int32_t height_ = 0;
-    bool inited_ = false; 
+    bool inited_ = false;
 };
+
 } // namespace Media
 } // namespace OHOS
 
