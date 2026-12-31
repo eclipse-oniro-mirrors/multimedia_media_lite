@@ -92,6 +92,7 @@ public:
 
     MuxerStatus SetOutputPath(const std::string &url);
     MuxerStatus SetDataSink(const MuxerSink &sink);
+    MuxerStatus SetFormat(const std::string &formatName);
 
     MuxerStatus Init();
     MuxerStatus Deinit();

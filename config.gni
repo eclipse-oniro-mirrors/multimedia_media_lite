@@ -39,3 +39,60 @@ if (board_name == "hispark_aifly" || board_name == "hispark_aiflylite") {
             ohos_build_compiler == "clang") {
   media_lite_camera_config_file = "cameradev_jxf23.ini"
 }
+
+if (!defined(media_lite_recorder_mock_pipeline)) {
+  media_lite_recorder_mock_pipeline = false
+}
+if (!defined(media_lite_recorder_mock_aac_direct)) {
+  media_lite_recorder_mock_aac_direct = false
+}
+if (!defined(media_lite_recorder_mock_es_video)) {
+  media_lite_recorder_mock_es_video = false
+}
+if (!defined(media_lite_recorder_selftest_es_file)) {
+  media_lite_recorder_selftest_es_file = false
+}
+if (!defined(media_lite_use_surface_lite)) {
+  media_lite_use_surface_lite = true
+}
+if (!defined(media_lite_uart_log)) {
+  media_lite_uart_log = true
+}
+if (!defined(media_lite_use_audio_lite)) {
+  media_lite_use_audio_lite = false
+}
+if (!defined(media_lite_audio_lite_aac_encoder)) {
+  media_lite_audio_lite_aac_encoder = false
+}
+if (!defined(media_lite_use_venc_hal)) {
+  media_lite_use_venc_hal = false
+}
+if (!defined(media_lite_use_ffmpeg_muxer)) {
+  media_lite_use_ffmpeg_muxer = true
+}
+if (!defined(media_lite_recorder_selftest)) {
+  media_lite_recorder_selftest = false
+}
+if (!defined(media_lite_recorder_real_audio_test)) {
+  media_lite_recorder_real_audio_test = false
+}
+if (!defined(media_lite_recorder_selftest_yuv)) {
+  media_lite_recorder_selftest_yuv = false
+}
+if (!defined(media_lite_recorder_boot_selftest)) {
+  media_lite_recorder_boot_selftest = false
+}
+if (!defined(media_lite_avrecorder_test)) {
+  media_lite_avrecorder_test = false
+}
+
+if (!media_lite_avrecorder_test) {
+  media_lite_recorder_mock_pipeline = false
+  media_lite_recorder_mock_aac_direct = false
+  media_lite_recorder_mock_es_video = false
+  media_lite_recorder_selftest_es_file = false
+  media_lite_recorder_selftest = false
+  media_lite_recorder_real_audio_test = false
+  media_lite_recorder_selftest_yuv = false
+  media_lite_recorder_boot_selftest = false
+}
