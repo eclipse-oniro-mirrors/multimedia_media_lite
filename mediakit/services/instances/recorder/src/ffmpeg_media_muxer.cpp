@@ -170,7 +170,7 @@ void AppendAvccNal(SampleDataBuffer &out, const uint8_t *nal, size_t size)
     out.insert(out.end(), nal, nal + size);
 }
 
-void AppendAnnexBNal(SampleDataBuffer & out, const uint8_t *data, size_t nalStart, size_t nalEnd)
+void AppendAnnexBNal(SampleDataBuffer &out, const uint8_t *data, size_t nalStart, size_t nalEnd)
 {
     if (nalEnd > nalStart && data[nalEnd - 1] == 0) {
         --nalEnd;
@@ -595,8 +595,8 @@ private:
             REC_LOGW("malformed SPS/PPS: avcC omitted");
             return;
         }
-        VideoExtraData_ = true;
-        VideoExtraDataCached_ = true;
+        videoExtraData_ = avcC;
+        videoExtraDataCached_ = true;
         TrackParams params;
         params.type = TrackType::VIDEO;
         params.codecId = (config_.videoCodec == RECORDER_VIDEO_CODEC_HEVC) ? AV_CODEC_ID_H265
@@ -820,7 +820,7 @@ private:
         ++nonVclDrops_;
         if (nonVclDrops_ == 1 || nonVclDrops_ % 100 == 0) {
             REC_LOGW("non-VCL video AU dropped (param-set/sei only) count=%llu",
-                       static_cast<unsigned long long>(nonVclDrop_));
+                       static_cast<unsigned long long>(nonVclDrops_));
         }
         return true;
     }
