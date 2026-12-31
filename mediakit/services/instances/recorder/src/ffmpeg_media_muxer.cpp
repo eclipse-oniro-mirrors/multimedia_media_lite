@@ -118,7 +118,7 @@ bool ExtractNal(const uint8_t *data, size_t size, uint8_t nalType, std::vector<u
             return;
         }
         out.assign(payload, payload + NalPayloadSize(payload, payloadSize));
-        found = true; 
+        found = true;
     });
     return found;
 }
@@ -129,7 +129,7 @@ bool HasVclNal(const uint8_t *data, size_t size)
     ForEachAnnexBNal(data, size, [&hasVcl](uint8_t type, const uint8_t *, size_t) {
         if (type >= 1 && type <= 5) {
             hasVcl = true;
-        } 
+        }
     });
     return hasVcl;
 }
@@ -708,7 +708,7 @@ private:
         }
         return MSERR_OK;
     }
-    
+
     int32_t WriteAudioFrame(const uint8_t *data, size_t size, int64_t ptsUs, int64_t durationUs)
     {
         TrackPacket packet;
