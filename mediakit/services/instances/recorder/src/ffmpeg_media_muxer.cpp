@@ -1,7 +1,7 @@
- #include "ffmpeg_media_muxer.h"
+#include "ffmpeg_media_muxer.h"
 
 #include <algorithm>
-#include <cstdiint>
+#include <cstdint>
 #include <deque>
 #include <string>
 #include <vector>
@@ -33,21 +33,20 @@ using FfmpegAdapter::TrackType;
 
 int32_t StatusToMserr(MuxerStatus status)
 {
-    switch (status)
-    {
+    switch (status) {
         case MuxerStatus::STATUS_OK:
-            return MESRR_OK;
+            return MSERR_OK;
         case MuxerStatus::ERROR_WRONG_STATE:
-            return MESRR_ILLEGAL_STATE;
+            return MSERR_ILLEGAL_STATE;
         case MuxerStatus::ERROR_UNSUPPORTED_FORMAT:
-            return MESRR_RECORDER_UNSUPPORTED_FORMAT;;
+            return MSERR_RECORDER_UNSUPPORTED_FORMAT;
         case MuxerStatus::ERROR_NO_MEMORY:
-            return MESRR_NO_MEMORY;
+            return MSERR_NO_MEMORY;
         case MuxerStatus::ERROR_INVALID_PARAMETER:
         case MuxerStatus::ERROR_IO:
         case MuxerStatus::ERROR_UNKNOWN:
-        default
-            return MSERR_ONVALID_VAL;
+        default:
+            return MSERR_INVALID_VAL;
     }
 }
 
@@ -55,7 +54,7 @@ std::vector<uint8_t> BuildAacAsc(int32_t sampleRate, int32_t channels)
 {
     static const int32_t rates[] = {
         96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050,
-        16000, 12000, 11025, 800, 7350,
+        16000, 12000, 11025, 8000, 7350,
     };
     int32_t freqIdx = 12;
     for (int32_t i = 0; i < static_cast<int32_t>(sizeof(rates) / sizeof(rates[0])); ++i) {
@@ -124,7 +123,7 @@ bool ExtractNal(const uint8_t *data, size_t size, uint8_t nalType, std::vector<u
     return found;
 }
 
-bool HasVclNal(cosnt uint8_t *data, size_t size)
+bool HasVclNal(const uint8_t *data, size_t size)
 {
     bool hasVcl = false;
     ForEachAnnexBNal(data, size, [&hasVcl](uint8_t type, const uint8_t *, size_t) {
@@ -149,7 +148,7 @@ std::vector<uint8_t> BuildAvcC(const std::vector<uint8_t> &sps, const std::vecto
     avcC.push_back(0xFF);
     avcC.push_back(0xE1);
     avcC.push_back(static_cast<uint8_t>(sps.size() >> 8));
-    avcC.push_back(static_cast<uint8_t>(sps.size() >> 0xFF));
+    avcC.push_back(static_cast<uint8_t>(sps.size() & 0xFF));
     avcC.insert(avcC.end(), sps.begin(), sps.end());
     avcC.push_back(0x01);
     avcC.push_back(static_cast<uint8_t>(pps.size() >> 8));
@@ -163,7 +162,7 @@ void AppendAvccNal(SampleDataBuffer & out, const uint8_t *nal, size_t size)
     if (size == 0) {
         return;
     }
-    cosnt uint32_t len = static_cast<uint32_t>(size);
+    const uint32_t len = static_cast<uint32_t>(size);
     out.push_back(static_cast<uint8_t>(len >> 24));
     out.push_back(static_cast<uint8_t>(len >> 16));
     out.push_back(static_cast<uint8_t>(len >> 8));
@@ -179,7 +178,7 @@ void AppendAnnexBNal(SampleDataBuffer & out. const uint8_t *data, size_t nalStar
     AppendAvccNal(out, data + nalStart, nalEnd - nalStart);
 }
 
-bool ConverAnnexBToAvcc(const uint8_t *data, size_t size, SampleDataBuffer &out)
+bool ConvertAnnexBToAvcc(const uint8_t *data, size_t size, SampleDataBuffer &out)
 {
     out.clear();
     bool inNal = false;
@@ -209,7 +208,7 @@ FfmpegAdapter::MuxerSInk BuildFdSink(int32_t fd)
 {
     FfmpegAdapter::MuxerSink sink;
     sink.write = [fd](const uint8_t *buf, int size) -> int {
-        int written  0;
+        int written = 0;
         while (written < size) {
             ssize_t n = write(fd, buf + written, static_cast<size_t>(size - written));
             if (n <= 0) {
@@ -225,7 +224,7 @@ FfmpegAdapter::MuxerSInk BuildFdSink(int32_t fd)
             if (cur < 0) {
                 return -1;
             }
-            const off_t end = lseek(fd ,0, SEEKEND);
+            const off_t end = lseek(fd ,0, SEEK_END);
             (void)lseek(fd, cur, SEEK_SET);
             return end;
         }
@@ -234,7 +233,7 @@ FfmpegAdapter::MuxerSInk BuildFdSink(int32_t fd)
     return sink;
 }
 
-int32_t VaildateMuxerConfig(const MuxerConfig &config)
+int32_t ValidateMuxerConfig(const MuxerConfig &config)
 {
     if (config.outputPath.empty() || (!config.hasAudio && !config.hasVideo)) {
         return MSERR_INVALID_VAL;
@@ -256,10 +255,10 @@ int32_t VaildateMuxerConfig(const MuxerConfig &config)
         return MSERR_RECORDER_UNSUPPORTED_FORMAT;
     }
     if (config.outputFd < 0 && !config.outputPath.empty() &&
-        access(config.outputPath.c_str(), F_ok) == 0) {
+        access(config.outputPath.c_str(), F_Ok) == 0) {
         REC_LOGE("[FFMUX] output file already exists, refuse to overwrite: %s",
             config.outputPath.c_str());
-        return MESRR_ALREADY_EXISTS;
+        return MSERR_ALREADY_EXISTS;
     }
     return MSERR_OK;
 }
@@ -329,7 +328,7 @@ public:
         if (!headerWritten_) {
             if (config_.hasVideo && prerollFrames_ < PREROLL_MAX_FRAMES &&
                 prerollBytes_ + frame.size <= PREROLL_MAX_BYTES) {
-                    preroll_.push_back(prerollFrame{SampleDataBuffer(frame.data, frame.data + frame.size),
+                    preroll_.push_back(PrerollFrame{SampleDataBuffer(frame.data, frame.data + frame.size),
                                                     frame.ptsUs, frame.durations});
                     ++prerollFrames_;
                     prerollBytes_ += frame.size;
@@ -394,17 +393,17 @@ public:
             return MSERR_INVALID_VAL;
         }
         if (!headerWritten_) {
-            (void)ffMuxer_.release();
+            (void)ffMuxer_.Release();
         } else {
             MuxerStatus st = ffMuxer_.WriteTrailer();
             if (st != MuxerStatus::STATUS_OK) {
                 REC_LOGE("rotate write trailer fail st=%d", static_cast<int32_t>(st));
-                (void)ffMuxer_.release();
+                (void)ffMuxer_.Release();
                 opened_ = false;
                 NotifyError(StatusToMserr(st));
                 return StatusToMserr(st);
             }
-            st = ffMuxer_.release();
+            st = ffMuxer_.Release();
             if (st != MuxerStatus::STATUS_OK) {
                 opened_ = false;
                 NotifyError(StatusToMserr(st));
@@ -417,7 +416,7 @@ public:
         fdMode = false;
         int32_t ret = SetupTracks();
         if (ret != STATUS_OK) {
-            (void)ffMuxer_.release();
+            (void)ffMuxer_.Release();
             opened_ = false;
             return ret;
         }
@@ -446,7 +445,7 @@ public:
                 NotifyError(StatusToMserr(st));
                 return StatusToMserr(st);
             }
-            st = ffMuxer_.release();
+            st = ffMuxer_.Release();
             if (st != MuxerStatus::STATUS_OK) {
                 opened_ = false;
                 NotifyError(StatusToMserr(st));
@@ -457,10 +456,10 @@ public:
         config_.outputPath = nextPath;
         segPtsBaseUs_ = -1;
         fdMode = true;
-        activedFd = fd;
+        activedFd_ = fd;
         int32_t ret = SetupTracks();
         if (ret != STATUS_OK) {
-            (void)ffMuxer_.release();
+            (void)ffMuxer_.Release();
             opened_ = false;
             return ret;
         }
@@ -472,7 +471,7 @@ public:
         REC_LOGI("[FFMUX] rotated to fd=%d %s", fd, nextPath.c_str());
         return STATUS_OK;
     }
-
+#
 private:
     struct  PrerollFrame {
         SampleDataBuffer data;
@@ -485,13 +484,13 @@ private:
     void ApplyMetadata()
     {
         int32_t applied = 0;
-        for (const auto &meta : config_.,metadata) {
+        for (const auto &meta : config_.metadata) {
             std::string key = meta.first;
             if (key == "mime_type" || key == "media_duration" ||
                 key == "video_resolution") {
                 continue;
             }
-            if (!config_.hasVideo && key == "video_duration") {
+            if (!config_.hasVideo && key == "video_rotation") {
                 continue;
             }
             if (key == "creation_date") {
@@ -516,9 +515,9 @@ private:
     {
         MuxerStatus st;
         if (fdMode_) {
-            st = ffmuxer_.SetDataSink(BuildFdSink(activeFd_));
+            st = ffMuxer_.SetDataSink(BuildFdSink(activeFd_));
         } else {
-            st = ffmuxer_.SetOutputPath(config_.outputPath);
+            st = ffMuxer_.SetOutputPath(config_.outputPath);
         }
         if (st != MuxerStatus::STATUS_OK) {
             return StatusToMserr(st);
@@ -580,12 +579,12 @@ private:
             params.bitRate = 64000;
         } else {
             params.FrameSize = AAC_FRAME_SIZE;
-            params.extraData = BUildAacAsc(config_.sampleRate, config_.channels);
+            params.extraData = BuildAacAsc(config_.sampleRate, config_.channels);
         }
         return params;
     }
 
-    void ApplyVideoExtraData(const std::vector<unit8_t> &sps, const std::vector<uint8_t> &pps)
+    void ApplyVideoExtraData(const std::vector<uint8_t> &sps, const std::vector<uint8_t> &pps)
     {
         if (sps.empty() || pps.empty()) {
             REC_LOGW("no in-band SPS/PPS in frist video AU: avcC omitted");
@@ -613,13 +612,13 @@ private:
             REC_LOGE("video extra data apply fail st=%d", static_cast<int32_t>(st));
             return;
         }
-        REC_LOGI("[FFMUX] avcC derived: sps+%d pps=%d",
+        REC_LOGI("[FFMUX] avcC derived: sps=%d pps=%d",
             static_cast<int32_t>(sps.size()),static_cast<int32_t>(pps.size()));
     }
 
     int32_t WriteHeaderNow()
     {
-        if (headerWritten_) {
+        if (HeaderWritten_) {
             return MSERR_OK;
         }
         MuxerStatus st = ffMuxer_.Prepare();
@@ -651,18 +650,18 @@ private:
                 ? WriteVideoFrame(frame.data.data(), frame.data.size(), frame.ptsUs,
                                   frame.durationUs, frame.keyFrame)
                 : WriteAudioFrame(frame.data.data(), frame.data.size(), frame.ptsUs,
-                                  frame.durationUs)
+                                  frame.durationUs);
             if (ret != MSERR_OK) {
                 return ret;
             }
         }
-        prorell_.clear();
-        prorell_Bytes_ = 0;
-        prorell_Frames_ = 0;
+        preroll_.clear();
+        preroll_Bytes_ = 0;
+        preroll_Frames_ = 0;
         return MSERR_OK;
     }
 
-    int32_t WriteVideoFrame(const uint8_t *data, size_t size.int64_t ptsUs,
+    int32_t WriteVideoFrame(const uint8_t *data, size_t size, int64_t ptsUs,
                             int64_t durationUs, bool keyFrame)
     {
         const uint8_t *writeData = data;
@@ -672,7 +671,7 @@ private:
             if (!VideoPoolHasRoomFor(size * 2 + 1024)) {
                 ++videoPoolDrops_;
                 if (videoPoolDrops_ == 1 || videoPoolDrops_ % 100 == 0) {
-                    REC_LOGW("video pool low, drop AU for avcc convert count=%llu size=%z",
+                    REC_LOGW("video pool low, drop AU for avcc convert count=%llu size=%zu",
                                static_cast<unsigned long long>(videoPoolDrops_), size);
                 }
                 return MSERR_OK;
@@ -680,7 +679,7 @@ private:
 #endif
         }
         if (config_.videoCodec == RECORDER_VIDEO_CODEC_H264 && videoExtraDataCached_ &&
-            ConvertAnnexBTpAvcc(data, size, avccScratch_)) {
+            ConvertAnnexBToAvcc(data, size, avccScratch_)) {
             writeData = avccScratch_.data();
             writeSize = avccScratch_.size();
         }
@@ -710,7 +709,7 @@ private:
         return MSERR_OK;
     }
     
-    int32_t WriteVideoFrame(const uint8_t *data, size_t size.int64_t ptsUs, int64_t durationUs)
+    int32_t WriteAudioFrame(const uint8_t *data, size_t size, int64_t ptsUs, int64_t durationUs)
     {
         TrackPacket packet;
         packet.trackId = audioTrackId_;
@@ -733,7 +732,7 @@ private:
         ++audioFrame_;
         if (audioFrame_ == 1) {
             REC_LOGI("first audio sample written pts=%lld size=%zu",
-                        static_cast<long long>(localPtsUs), writeSize);
+                        static_cast<long long>(localPtsUs), size);
         }
         return MSERR_OK;
     }
@@ -748,8 +747,8 @@ private:
     FFmpegMuxer ffMuxer_;
     MuxerConfig config_;
     MuxerEventListener eventListener_;
-    uint32_t audioTrackid_ = 0;
-    uint32_t videoTrackid_ = 0;
+    uint32_t audioTrackId_ = 0;
+    uint32_t videoTrackId_ = 0;
     uint64_t audioFrames_ = 0;
     uint64_t videoFrames_ = 0;
     std::deque<PrerollFrame> preroll_;
@@ -768,14 +767,14 @@ private:
     int32_t PrimeVideoHeader(const MediaFrame &frame, bool &skipFrame)
     {
         skipFrame = false;
-        std::verctor<uint8_t> sps;
-        std::verctor<uint8_t> pps;
+        std::vector<uint8_t> sps;
+        std::vector<uint8_t> pps;
         if (ExtractNal(frame.data, frame.size, 7, sps)) {
-            pendingSps_ = std::movd(sps);
+            pendingSps_ = std::move(sps);
         }
         if (ExtractNal(frame.data, frame.size, 8, pps)) {
             pendi
-            ngSps_ = std::movd(pps);
+            ngSps_ = std::move(pps);
         }
         if (DropIfNonVcl(frame)) {
             skipFrame = true;
@@ -788,8 +787,8 @@ private:
                                             frame.ptsUs, frame.durationUs, true, frame.keyFrame});
             ++prerollFrames_;
             prerollBytes_ += frame.size;
-            if (prerollFrames_ == -1 || prerollFrames_ % 32 == 0) {
-                REC_LOGW("videp AU before SPS/PPS co,plete, deferring header "
+            if (prerollFrames_ == 1 || prerollFrames_ % 32 == 0) {
+                REC_LOGW("video AU before SPS/PPS complete, deferring header "
                            "(parked=%d sps=%d pps=%d)",
                            static_cast<int32_t>(prerollFrames_),
                            static_cast<int32_t>(pendingSps_.size()),
@@ -831,7 +830,7 @@ private:
     SampleDataBuffer avccScratch_;
 };
 
-std::unique_ptr<IMediaMuxer> CreatFfmpegMediaMuxer()
+std::unique_ptr<IMediaMuxer> CreateFfmpegMediaMuxer()
 {
     return std::make_unique<FfmpegMediaMuxer>();
 }
