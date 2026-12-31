@@ -5,7 +5,7 @@
 
 #include "media_pipeline.h"
 
-namespace OHOS { 
+namespace OHOS {
 namespace Media {
 
 std::unique_ptr<IMediaMuxer> CreateFfmpegMediaMuxer();
