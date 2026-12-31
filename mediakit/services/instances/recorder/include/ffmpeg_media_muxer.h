@@ -3,12 +3,12 @@
 
 #include <memory>
 
-#include "meida_pipeline.h"
+#include "media_pipeline.h"
 
-namespace OHOS {
+namespace OHOS { 
 namespace Media {
 
-std::unique_ptr<IMediaMuxer> CreatFfmpegMediaMuxer();
+std::unique_ptr<IMediaMuxer> CreateFfmpegMediaMuxer();
     
 }
 }
