@@ -176,7 +176,7 @@ int32_t ToInternalMs(int32_t jsValue)
 
 class CApiCallerScope {
 public:
-    CApiCallerScope() : prev_(MediaServiceClient::GetInstance().GetCallTag())
+    CApiCallerScope() : prev_(MediaServiceClient::GetInstance().GetCallerTag())
     {
         MediaServiceClient::GetInstance().SetCallerTag(CALLER_CAPI);
     }
