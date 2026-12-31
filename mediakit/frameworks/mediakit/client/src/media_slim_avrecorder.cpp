@@ -69,7 +69,7 @@ using OHOS::Media::VideoCaptureSourceType;
 
 
 
-MediaSlim_AVrecorder_State ToSlimState(AVRecorderLiteState state)
+MediaSlim_AVRecorder_State ToSlimState(AVRecorderLiteState state)
 {
     switch (state) {
         case AVRecorderLiteState::IDLE:
@@ -97,7 +97,7 @@ MediaSlimErrorCode ToOutputFormat(MediaSlimContainerFormat filetype, OutputForma
         case MEDIA_SLIM_CONTAINER_AUDIO_MP3:
             out = OHOS::Media::FORMAT_MP3;
             return MEDIA_SLIM_AVERR_OK;
-        case MEDIA_SLIM_CONTAINER_AUDIO_MP4:
+        case MEDIA_SLIM_CONTAINER_VIDEO_MP4:
             out = OHOS::Media::FORMAT_MPEG_4;
             return MEDIA_SLIM_AVERR_OK;
         default:
@@ -113,7 +113,7 @@ MediaSlimErrorCode ToOutputFormat(MediaSlimContainerFormat filetype, OutputForma
 struct GlobalRecorderListenerState {
     std::mutex mtx;
     std::vector<std::pair<MediaSlim_AVRecorder_StateCallback, void *>> stateCbs;
-    std::vector<std::pair<MedisSlim_ErrorCallback, void *>> errCbs;
+    std::vector<std::pair<MediaSlim_ErrorCallback, void *>> errCbs;
 };
 
 GlobalRecorderListenerState &GlobalListenerState()
@@ -150,7 +150,7 @@ int32_t EnsureGlobalListenerRegistered()
             ToSlimState(static_cast<AVRecorderLiteState>(ev.code));
         HAL_UartDebugPrintf(
             "[REC-JOINT] GlobalListener::OnStateChange inst=%d state=%d cbs=%d",
-            ev.instanceId, static_cast<int>(slimState), static_cast<int>(cbs.size()));
+            ev.instanceId, static_cast<int32_t>(slimState), static_cast<int>(cbs.size()));
         for (const auto &item : cbs) {
             HAL_UartDebugPrintf("[REC-T] evt-app inst=%d state=%d ts=%llu",
                 ev.instanceId, static_cast<int32_t>(slimState),
@@ -176,16 +176,16 @@ int32_t ToInternalMs(int32_t jsValue)
 
 class CApiCallerScope {
 public:
-    CApiCallScope() : prev_(MediaServiceClient::GetInstance().GetCallTag())
+    CApiCallerScope() : prev_(MediaServiceClient::GetInstance().GetCallTag())
     {
         MediaServiceClient::GetInstance().SetCallerTag(CALLER_CAPI);
     }
-    ~CApiCallScope()
+    ~CApiCallerScope()
     {
         MediaServiceClient::GetInstance().SetCallerTag(prev_);
     }
-    CApiCallScope(const CApiCallScope &) = delete;
-    CApiCallScope &operator=(const CApiCallScope &) = delete;
+    CApiCallerScope(const CApiCallerScope &) = delete;
+    CApiCallerScope &operator=(const CApiCallerScope &) = delete;
 
 private:
     int32_t prev_;
@@ -199,7 +199,7 @@ private:
 
 std::mutex &MetaKeyMutex()
 {
-    statid std::mutex m;
+    static std::mutex m;
     return m;
 }
 
@@ -224,7 +224,7 @@ int32_t LookupMetaKey(const std::string &key)
     if (it != reg.end()) {
         return it->second;
     }
-    int32_t next = static_cast<int32_t>(reg.size() + 1);
+    int32_t next = static_cast<int32_t>(reg.size()) + 1;
     reg.emplace(key, next);
     return next;
 }
@@ -235,7 +235,7 @@ int32_t LookupMetaKey(const std::string &key)
 
 std::mutex &RegistryMutex()
 {
-    statid std::mutex m;
+    static std::mutex m;
     return m;
 }
 
@@ -280,7 +280,7 @@ struct RecorderControl {
         MediaSlim_AVRecorder_State slimState = ToSlimState(state);
 
         REC_LOGI("DispatchState app onStateChange state=%d listeners=%d",
-            static_cast<int32_t>(slimState), state_cast<int>(listeners.size()));
+            static_cast<int32_t>(slimState), static_cast<int>(listeners.size()));
         for (const auto &item : listeners) {
             item.first(slimState, item.second);
         }
@@ -332,7 +332,7 @@ struct MediaSlim_AVRecorder {
 MediaSlim_AVRecorder *MediaSlim_AVRecorder_Create(void)
 {
     CApiCallerScope callerScope;
-    int32_t instanceID = 0;
+    int32_t instanceId = 0;
     int32_t ret = MediaServiceClient::GetInstance().CreateInstance(
         InstanceType::AV_RECORDER, instanceId);
     if (ret != OHOS::Media::MSERR_OK) {
@@ -346,13 +346,13 @@ MediaSlim_AVRecorder *MediaSlim_AVRecorder_Create(void)
     }
     recorder->instanceId = instanceId;
     recorder->callback = std::make_shared<RecorderCallback>();
-    std::weak_ptr<RecorderControl> weakctl = recorder->ctl;
-    recorder->callback->onStateChange = [weakctl](const AVRecordingInfo &info) {
+    std::weak_ptr<RecorderControl> weakCtl = recorder->ctl;
+    recorder->callback->onStateChange = [weakCtl](const AVRecordingInfo &info) {
         if (auto ctl = weakCtl.lock()) {
             ctl->DispatchState(info.state);
         }
     };
-    recorder->callback->onError = [weakctl](int32_t errorType, int32_t code,
+    recorder->callback->onError = [weakCtl](int32_t errorType, int32_t code,
                                             const std::string &message) {
         if (auto ctl = weakCtl.lock()) {
             ctl->DispatchError(errorType, code, message);
@@ -377,7 +377,7 @@ MediaSlim_AVRecorder **MediaSlim_AVRecorder_GetAll(uint32_t *size)
     std::vector<AVRecordingInfo> infos;
     int32_t ret = MediaServiceClient::GetInstance().QueryAllRecorderLite(infos);
     if (ret != OHOS::Media::MSERR_OK) {
-        REC_LOGE("c getall fail ret=%d", ret);
+        REC_LOGE("c api getall fail ret=%d", ret);
         return nullptr;
     }
     static std::vector<MediaSlim_AVRecorder *> s_result; // valid until next call
@@ -446,7 +446,7 @@ MediaSlimErrorCode MediaSlim_AVRecorder_SetVideoProfile(MediaSlim_AVRecorder *re
         case MEDIA_SLIM_VIDEO_CAPTURE_SOURCE_NONE:
             source = OHOS::Media::VIDEO_CAPTRUE_SOURCE_NONE;
             break;
-        case MEDIA_SLIM_VIDEO_CAPTURE_SOURCE_TUV:
+        case MEDIA_SLIM_VIDEO_CAPTURE_SOURCE_YUV:
             source = OHOS::Media::VIDEO_CAPTRUE_SOURCE_YUV;
             break;
         case MEDIA_SLIM_VIDEO_CAPTURE_SOURCE_ES:
@@ -628,7 +628,7 @@ MediaSlimErrorCode MediaSlim_AVRecorder_GetRecordingInfo(MediaSlim_AVRecorder *r
         OHOS::Media::InstanceInfo instInfo;
         int32_t qRet = MediaServiceClient::GetInstance().QueryInstance(recorder->instanceId, instInfo);
         if (qRet == OHOS::Media::MSERR_OK) {
-            recorder->ownerUID = static_cast<int32_t>(std::strtol(instInfo.ownerUID.c_str(), nullptr, 10));
+            recorder->ownerUID = static_cast<int32_t>(std::strtol(instInfo.ownerUid.c_str(), nullptr, 10));
         }
     }
     info->ownerUID = recorder->ownerUID;
@@ -658,9 +658,9 @@ static MediaSlimErrorCode GetSurfaceIdCommon(MediaSlim_AVRecorder *recorder, uin
     }
 
 
-    uint64_t id = std::stdtoull(surfaceInfo.c_str(), nullptr, 10);
+    uint64_t id = std::strtoull(surfaceInfo.c_str(), nullptr, 10);
     if (id == 0) {
-        REC_LOGE("[GSURF] CAPI parse surface id zero inst=%d omfp=%s",
+        REC_LOGE("[GSURF] CAPI parse surface id zero inst=%d info=%s",
             recorder->instanceId, surfaceInfo.c_str());
         return ToRecorderSlimErrorCode(OHOS::Media::MSERR_RECORDER_GET_SURFACE_FAIL);
     }
@@ -674,7 +674,7 @@ MediaSlimErrorCode MediaSlim_AVRecorder_GetInputSurface(MediaSlim_AVRecorder *re
 {
     CApiCallerScope callerScope;
     if (recorder == nullptr || surfaceId == nullptr) {
-        REC_LOGI("[GSURF] CAPI get input surface invalid param rec=%p out=%p",
+        REC_LOGE("[GSURF] CAPI get input surface invalid param rec=%p out=%p",
             static_cast<void*>(recorder), static_cast<void*>(surfaceId));
         return MEDIA_SLIM_AVERR_INVALID_PARAM;
     }
@@ -716,7 +716,7 @@ MediaSlimErrorCode MediaSlim_AVRecorder_OffStateChange(MediaSlim_AVRecorder *rec
                                                       MediaSlim_AVRecorder_StateCallback callback)
 {
     CApiCallerScope callerScope;
-    if (callback == nullptr) {
+    if (recorder == nullptr) {
         bool empty = false;
         size_t stateCnt = 0;
         size_t errCnt = 0;
@@ -751,7 +751,7 @@ MediaSlimErrorCode MediaSlim_AVRecorder_OffStateChange(MediaSlim_AVRecorder *rec
         return MEDIA_SLIM_AVERR_OK;
     }
     auto &cbs = recorder->ctl->stateCbs;
-    for (auto it = cbs.begin(); it != cbs.end()) {
+    for (auto it = cbs.begin(); it != cbs.end();) {
         it = (it->first == callback) ? cbs.erase(it) : it + 1;
     }
     return MEDIA_SLIM_AVERR_OK;
