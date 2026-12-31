@@ -23,6 +23,8 @@
 namespace OHOS {
 namespace Media {
 
+class IRecorderInstance;
+
 // Internal instance abstraction owned by the service side (design 4.1.3).
 // Concrete implementation live in services/instances/{player,recorder,extractor}.
 class IInstance {
@@ -32,6 +34,7 @@ public:
     virtual int32_t Stop() = 0;
     virtual InstanceInfo GetInfo() const = 0;
     virtual bool IsBackground() const = 0;
+    virtual IRecorderInstance* AsRecorder() { return nullptr; }
 };
 
 // Factory that produces
@@ -41,9 +44,12 @@ class IInstanceFactory {
 public:
     virtual ~IInstanceFactory() = default;
     virtual std::shared_ptr<IInstance> Create(InstanceType type, int32_t instanceId,
-                                            const std::string& ownerUid) = 0;
+                                            const std::string& ownerUid,
+                                            const std::string& ownerBundleName = "") = 0;
 };
 
 }
 }
+#include "i_recorder_instance.h"
+
 #endif
