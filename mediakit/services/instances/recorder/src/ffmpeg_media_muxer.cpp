@@ -114,11 +114,11 @@ bool ExtractNal(const uint8_t *data, size_t size, uint8_t nalType, std::vector<u
 {
     bool found = false;
     ForEachAnnexBNal(data, size, [&](uint8_t type, const uint8_t *payload, size_t payloadSize) {
-        if (found || type !=nalType) {
+        if (found || type != nalType) {
             return;
         }
-        out.assign(payload,payload+NalPayloadSize(payload,payloadSize));
-        found =true; 
+        out.assign(payload, payload + NalPayloadSize(payload, payloadSize));
+        found = true; 
     });
     return found;
 }
@@ -152,12 +152,12 @@ std::vector<uint8_t> BuildAvcC(const std::vector<uint8_t> &sps, const std::vecto
     avcC.insert(avcC.end(), sps.begin(), sps.end());
     avcC.push_back(0x01);
     avcC.push_back(static_cast<uint8_t>(pps.size() >> 8));
-    avcC.push_back(static_cast<uint8_t>(pps.size() >> 0xFF));
+    avcC.push_back(static_cast<uint8_t>(pps.size() & 0xFF));
     avcC.insert(avcC.end(), pps.begin(), pps.end());
     return avcC;
 }
 
-void AppendAvccNal(SampleDataBuffer & out, const uint8_t *nal, size_t size)
+void AppendAvccNal(SampleDataBuffer &out, const uint8_t *nal, size_t size)
 {
     if (size == 0) {
         return;
@@ -170,9 +170,9 @@ void AppendAvccNal(SampleDataBuffer & out, const uint8_t *nal, size_t size)
     out.insert(out.end(), nal, nal + size);
 }
 
-void AppendAnnexBNal(SampleDataBuffer & out. const uint8_t *data, size_t nalStart, size_t nalEnd)
+void AppendAnnexBNal(SampleDataBuffer & out, const uint8_t *data, size_t nalStart, size_t nalEnd)
 {
-    if (nalEnd > nalStart && data[nalEmd - 1] == 0) {
+    if (nalEnd > nalStart && data[nalEnd - 1] == 0) {
         --nalEnd;
     }
     AppendAvccNal(out, data + nalStart, nalEnd - nalStart);
@@ -182,10 +182,10 @@ bool ConvertAnnexBToAvcc(const uint8_t *data, size_t size, SampleDataBuffer &out
 {
     out.clear();
     bool inNal = false;
-    size_t nalStart =0;
+    size_t nalStart = 0;
     size_t i = 0;
     while (i + 3 <= size) {
-        if (data[i] == 0  && data[i+1] == 0 && data[i + 2] == 1) {
+        if (data[i] == 0  && data[i + 1] == 0 && data[i + 2] == 1) {
             if (inNal) {
                 AppendAnnexBNal(out, data, nalStart, i);
             }
@@ -204,7 +204,7 @@ bool ConvertAnnexBToAvcc(const uint8_t *data, size_t size, SampleDataBuffer &out
 
 constexpr int64_t AVIO_SEEK_SIZE_FLAG = 0x10000;
 
-FfmpegAdapter::MuxerSInk BuildFdSink(int32_t fd)
+FfmpegAdapter::MuxerSink BuildFdSink(int32_t fd)
 {
     FfmpegAdapter::MuxerSink sink;
     sink.write = [fd](const uint8_t *buf, int size) -> int {
@@ -217,14 +217,14 @@ FfmpegAdapter::MuxerSInk BuildFdSink(int32_t fd)
             written += static_cast<int>(n);
         }
         return written;
-    }
+    };
     sink.seek = [fd](int64_t offset, int whence) -> int64_t {
         if (whence == AVIO_SEEK_SIZE_FLAG) {
             const off_t cur = lseek(fd, 0, SEEK_CUR);
             if (cur < 0) {
                 return -1;
             }
-            const off_t end = lseek(fd ,0, SEEK_END);
+            const off_t end = lseek(fd, 0, SEEK_END);
             (void)lseek(fd, cur, SEEK_SET);
             return end;
         }
@@ -250,12 +250,12 @@ int32_t ValidateMuxerConfig(const MuxerConfig &config)
         REC_LOGE("ffmpeg muxer rejects AMR audio track");
         return MSERR_RECORDER_UNSUPPORTED_FORMAT;
     }
-    if (config.hasAudio && config.audioCodec == RECORDER_AUDIO_CODEC_MP3) {
+    if (config.hasVideo && config.audioCodec == RECORDER_AUDIO_CODEC_MP3) {
         REC_LOGE("ffmpeg muxer rejects MP3 audio track with video");
         return MSERR_RECORDER_UNSUPPORTED_FORMAT;
     }
     if (config.outputFd < 0 && !config.outputPath.empty() &&
-        access(config.outputPath.c_str(), F_Ok) == 0) {
+        access(config.outputPath.c_str(), F_OK) == 0) {
         REC_LOGE("[FFMUX] output file already exists, refuse to overwrite: %s",
             config.outputPath.c_str());
         return MSERR_ALREADY_EXISTS;
@@ -283,7 +283,7 @@ public:
         if (opened_) {
             return MSERR_ILLEGAL_STATE;
         }
-        const int32_t validateRet = VaildateMuxerConfig(config);
+        const int32_t validateRet = ValidateMuxerConfig(config);
         if (validateRet != MSERR_OK) {
             return validateRet;
         }
@@ -323,18 +323,18 @@ public:
             return MSERR_ILLEGAL_STATE;
         }
         if (frame.data == nullptr || frame.size == 0 || frame.size > INT32_MAX) {
-            return MSERR_ILLEGAL_VAL;
+            return MSERR_INVALID_VAL;
         }
         if (!headerWritten_) {
             if (config_.hasVideo && prerollFrames_ < PREROLL_MAX_FRAMES &&
                 prerollBytes_ + frame.size <= PREROLL_MAX_BYTES) {
                     preroll_.push_back(PrerollFrame{SampleDataBuffer(frame.data, frame.data + frame.size),
-                                                    frame.ptsUs, frame.durations});
+                                                    frame.ptsUs, frame.durationUs});
                     ++prerollFrames_;
                     prerollBytes_ += frame.size;
                     return MSERR_OK;
                 }
-            int32_t ret =WriteHeaderNow();
+            int32_t ret = WriteHeaderNow();
             if (ret != MSERR_OK) {
                 return ret;
             }
@@ -348,7 +348,7 @@ public:
             return MSERR_ILLEGAL_STATE;
         }
         if (frame.data == nullptr || frame.size == 0 || frame.size > INT32_MAX) {
-            return MSERR_ILLEGAL_VAL;
+            return MSERR_INVALID_VAL;
         }
         if (!headerWritten_) {
             bool skipFrame = false;
@@ -410,23 +410,23 @@ public:
                 return StatusToMserr(st);
             }
         }
-        HeaderWritten_ = false;
+        headerWritten_ = false;
         config_.outputPath = nextPath;
         segPtsBaseUs_ = -1;
-        fdMode = false;
+        fdMode_ = false;
         int32_t ret = SetupTracks();
-        if (ret != STATUS_OK) {
+        if (ret != MSERR_OK) {
             (void)ffMuxer_.Release();
             opened_ = false;
             return ret;
         }
         ret = WriteHeaderNow();
-        if (ret != STATUS_OK) {
+        if (ret != MSERR_OK) {
             opened_ = false;
             return ret;
         }
         REC_LOGI("[FFMUX] rotated to %s", nextPath.c_str());
-        return STATUS_OK;
+        return MSERR_OK;
     }
 
     int32_t RotateOutputToFd(int32_t fd, const std::string &nextPath) override
@@ -452,26 +452,26 @@ public:
                 return StatusToMserr(st);
             }
         }
-        HeaderWritten_ = false;
+        headerWritten_ = false;
         config_.outputPath = nextPath;
         segPtsBaseUs_ = -1;
-        fdMode = true;
-        activedFd_ = fd;
+        fdMode_ = true;
+        activeFd_ = fd;
         int32_t ret = SetupTracks();
-        if (ret != STATUS_OK) {
+        if (ret != MSERR_OK) {
             (void)ffMuxer_.Release();
             opened_ = false;
             return ret;
         }
         ret = WriteHeaderNow();
-        if (ret != STATUS_OK) {
+        if (ret != MSERR_OK) {
             opened_ = false;
             return ret;
         }
         REC_LOGI("[FFMUX] rotated to fd=%d %s", fd, nextPath.c_str());
-        return STATUS_OK;
+        return MSERR_OK;
     }
-#
+
 private:
     struct  PrerollFrame {
         SampleDataBuffer data;
@@ -500,7 +500,7 @@ private:
             } else if (key == "video_rotation") {
                 key = "rotate";
             }
-            if (meta,second.empty()) {
+            if (meta.second.empty()) {
                 continue;
             }
             ffMuxer_.SetParameter(key, meta.second);
@@ -578,7 +578,7 @@ private:
             params.frameSize = 576;
             params.bitRate = 64000;
         } else {
-            params.FrameSize = AAC_FRAME_SIZE;
+            params.frameSize = AAC_FRAME_SIZE;
             params.extraData = BuildAacAsc(config_.sampleRate, config_.channels);
         }
         return params;
@@ -587,7 +587,7 @@ private:
     void ApplyVideoExtraData(const std::vector<uint8_t> &sps, const std::vector<uint8_t> &pps)
     {
         if (sps.empty() || pps.empty()) {
-            REC_LOGW("no in-band SPS/PPS in frist video AU: avcC omitted");
+            REC_LOGW("no in-band SPS/PPS in first video AU: avcC omitted");
             return;
         }
         std::vector<uint8_t> avcC = BuildAvcC(sps, pps);
@@ -595,8 +595,8 @@ private:
             REC_LOGW("malformed SPS/PPS: avcC omitted");
             return;
         }
-        VideoExtraData = avcC;
-        VideoExtraDataCached = true;
+        VideoExtraData_ = true;
+        VideoExtraDataCached_ = true;
         TrackParams params;
         params.type = TrackType::VIDEO;
         params.codecId = (config_.videoCodec == RECORDER_VIDEO_CODEC_HEVC) ? AV_CODEC_ID_H265
@@ -613,12 +613,12 @@ private:
             return;
         }
         REC_LOGI("[FFMUX] avcC derived: sps=%d pps=%d",
-            static_cast<int32_t>(sps.size()),static_cast<int32_t>(pps.size()));
+            static_cast<int32_t>(sps.size()), static_cast<int32_t>(pps.size()));
     }
 
     int32_t WriteHeaderNow()
     {
-        if (HeaderWritten_) {
+        if (headerWritten_) {
             return MSERR_OK;
         }
         MuxerStatus st = ffMuxer_.Prepare();
@@ -656,8 +656,8 @@ private:
             }
         }
         preroll_.clear();
-        preroll_Bytes_ = 0;
-        preroll_Frames_ = 0;
+        prerollBytes_ = 0;
+        prerollFrames_ = 0;
         return MSERR_OK;
     }
 
@@ -701,8 +701,8 @@ private:
             NotifyError(StatusToMserr(st));
             return StatusToMserr(st);
         }
-        ++videoFrame_;
-        if (videoFrame_ == 1) {
+        ++videoFrames_;
+        if (videoFrames_ == 1) {
             REC_LOGI("first video sample written pts=%lld size=%zu kf=%d",
                         static_cast<long long>(localPtsUs), writeSize, keyFrame ? 1 : 0);
         }
@@ -729,8 +729,8 @@ private:
             NotifyError(StatusToMserr(st));
             return StatusToMserr(st);
         }
-        ++audioFrame_;
-        if (audioFrame_ == 1) {
+        ++audioFrames_;
+        if (audioFrames_ == 1) {
             REC_LOGI("first audio sample written pts=%lld size=%zu",
                         static_cast<long long>(localPtsUs), size);
         }
@@ -773,8 +773,7 @@ private:
             pendingSps_ = std::move(sps);
         }
         if (ExtractNal(frame.data, frame.size, 8, pps)) {
-            pendi
-            ngSps_ = std::move(pps);
+            pendingPps_ = std::move(pps);
         }
         if (DropIfNonVcl(frame)) {
             skipFrame = true;
@@ -818,8 +817,8 @@ private:
         if (HasVclNal(frame.data, frame.size)) {
             return false;
         }
-        ++nonVclDrop_;
-        if (nonVclDrop_ == 1 || nonVclDrop_ % 100 == 0) {
+        ++nonVclDrops_;
+        if (nonVclDrops_ == 1 || nonVclDrops_ % 100 == 0) {
             REC_LOGW("non-VCL video AU dropped (param-set/sei only) count=%llu",
                        static_cast<unsigned long long>(nonVclDrop_));
         }
