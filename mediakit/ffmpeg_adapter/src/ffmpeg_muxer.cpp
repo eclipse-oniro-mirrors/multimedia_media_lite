@@ -292,6 +292,7 @@ static MuxerStates ApplyTrackTypeParameters(AVCodecParameters *par, const TrackP
     if (params.type == TrackType::AUDIO) {
         if (params.sampleRate <= 0 || params.channels <= 0) {
             return MuxerStatus::ERROR_INVALID_PARAMETER;
+        }
         par->profile = params.profile;
         par->level = params.level;
     }
@@ -350,7 +351,7 @@ MuxerStatus FFmpegMuxer::WriteHeader()
 
     for (const auto &pair : generalParameters_) {
         av_dict_set(&formatContext_->metadata, pair.first.c_str(),
-                    pair.second.c_str(), 0)
+                    pair.second.c_str(), 0);
     }
     AVDictionary *opts = nullptr;
     if (formatName_ == "mp3") {
