@@ -14,17 +14,27 @@
  */
 
 #include "media_js_api.h"
+
 #include <cstdint>
+#include <cstring>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <string>
+#include <cstdlib>
 #include <vector>
 
 #include "media_errors.h"
+#include "securec.h"
+
 #include "media_log.h"
 #include "media_client.h"
 #include "media_service.h"
+#include "recorder_error_mapping.h"
+#include "media_slim_avrecorder.h"
 
-extern "C" void HAL_UartDebugPrintf(const char *fmt, ...);
+#include "hal_uart_api.h"
+#include "js_async_work.h"
 
 #include "bmp_dump.h"
 #include "gfx_utils/graphic_frame.h"
@@ -33,6 +43,11 @@ extern "C" void HAL_UartDebugPrintf(const char *fmt, ...);
 namespace OHOS {
 namespace ACELite {
 
+using OHOS::Media::AudioCaptureSourceType;
+using OHOS::Media::AVFileOutputProfile;
+using OHOS::Media::AVMetadataItem;
+using OHOS::Media::AVRecorderLiteState;
+using OHOS::Media::AVRecordingInfo;
 using OHOS::Media::InstanceInfo;
 using OHOS::Media::InstanceType;
 using OHOS::Media::MediaServiceClient;
@@ -41,6 +56,22 @@ using OHOS::Media::MSERR_INVALID_VAL;
 using OHOS::Media::MSERR_OK;
 using OHOS::Media::MSERR_ALREADY_EXISTS;
 using OHOS::Media::MSERR_INSTANCE_BUSY;
+using OHOS::Media::OutputFormatType;
+using OHOS::Media::RecorderCallback;
+
+} // namespace ACELite
+} // namespace OHOS
+
+namespace OHOS {
+namespace Media {
+namespace MediaJsApi {
+
+} // namespace MediaJsApi
+} // namespace Media
+} // namespace OHOS
+
+namespace OHOS {
+namespace ACELite {
 
 namespace {
 
@@ -50,30 +81,34 @@ constexpr char OPT_TYPE[] = "type";
 constexpr char OPT_STATE[] = "state";
 constexpr char OPT_MEDIA_ID[] = "mediaId";
 
-// Invokes the success/fail/complete callbacks carried by the options object.
-// `result` is passed to success/fail and complete; the caller keeps ownership.
-void NotifyCallbacks(const JSIValue options, const JSIValue thisVal, const JSIValue result)
+constexpr char HIDDEN_INSTANCE_ID[] = "__mediaRecorderInstanceId";
+constexpr char OPT_FILE_TYPE[] = "filetype";
+constexpr char OPT_PATH[] = "path";
+constexpr char OPT_MAX_DURATION[] = "maxDurationMs";
+constexpr char OPT_FRAGMENT_INTERVAL[] = "fragmentIntervalMs";
+constexpr char OPT_KEY[] = "key";
+constexpr char OPT_VALUE[] = "value";
+
+void NotifyCallbacks(const JSIValue options, const JSIValue thisVal, const JSIValue result, bool success)
 {
     if (JSI::ValueIsUndefined(options)) {
         MEDIA_LOGI("[MDK-0601] JS callback skip, options undefined");
         return;
     }
-    JSIValue success = JSI::GetNamedProperty(options, CB_SUCCESS);
-    JSIValue fail = JSI::GetNamedProperty(options, CB_FAIL);
+    JSIValue successCb = JSI::GetNamedProperty(options, CB_SUCCESS);
+    JSIValue failCb = JSI::GetNamedProperty(options, CB_FAIL);
     JSIValue complete = JSI::GetNamedProperty(options, CB_COMPLETE);
+    JSIValue primary = success ? successCb : failCb;
     const JSIValue argv[ARGC_ONE] = { result };
-    if (JSI::ValueIsFunction(success)) {
-        JSI::CallFunction(success, thisVal, argv, ARGC_ONE);
-    } else if (JSI::ValueIsFunction(fail)) {
-        JSI::CallFunction(fail, thisVal, argv, ARGC_ONE);
+    if (JSI::ValueIsFunction(primary)) {
+        JSI::CallFunction(primary, thisVal, argv, ARGC_ONE);
     }
     if (JSI::ValueIsFunction(complete)) {
         JSI::CallFunction(complete, thisVal, argv, ARGC_ONE);
     }
-    JSI::ReleaseValueList(success, fail, complete);
+    JSI::ReleaseValueList(successCb, failCb, complete);
 }
 
-// Builds { ret: <code> } (and instanceId when available) and dispatches it.
 void ReplyResult(const JSIValue options, const JSIValue thisVal, int32_t ret, int32_t instanceId)
 {
     JSIValue result = JSI::CreateObject();
@@ -81,7 +116,7 @@ void ReplyResult(const JSIValue options, const JSIValue thisVal, int32_t ret, in
     if (ret == MSERR_OK) {
         JSI::SetNumberProperty(result, OPT_INSTANCE_ID, static_cast<double>(instanceId));
     }
-    NotifyCallbacks(options, thisVal, result);
+    NotifyCallbacks(options, thisVal, ret == MSERR_OK);
     JSI::ReleaseValue(result);
 }
 
@@ -96,12 +131,11 @@ int32_t CreateInstance(InstanceType type, const JSIValue options, const JSIValue
     return ret;
 }
 
-// Dispatches { ret: <code> } without an instanceId (bootstrap / global ops).
 void ReplyRet(const JSIValue options, const JSIValue thisVal, int32_t ret)
 {
     JSIValue result = JSI::CreateObject();
     JSI::SetNumberProperty(result, OPT_RET, static_cast<double>(ret));
-    NotifyCallbacks(options, thisVal, result);
+    NotifyCallbacks(options, thisVal, ret == MSERR_OK);
     JSI::ReleaseValue(result);
 }
 
@@ -112,6 +146,302 @@ int32_t GetIntArg(const JSIValue *args, uint8_t argsNum, uint8_t index)
         return 0;
     }
     return static_cast<int32_t>(JSI::ValueToNumber(args[index]));
+}
+
+#define MEDIA_JS_LOG(fmt, ...) \
+    HAL_UartDebugPrintf("[MEDIA-JS] " fmt, ##__VA_ARGS__)
+
+int32_t GetThisInstanceId(const JSIValue thisVal)
+{
+    if (JSI::ValueIsUndefined(thisVal)) {
+        return 0;
+    }
+    return static_cast<int32_t>(JSI::GetNumberProperty(thisVal, HIDDEN_INSTANCE_ID));
+}
+
+const char *RecorderStateToString(AVRecorderLiteState state)
+{
+    switch (state) {
+        case AVRecorderLiteState::IDLE:
+            return "idle";
+        case AVRecorderLiteState::PREPARED:
+            return "prepared";
+        case AVRecorderLiteState::RECORDING:
+            return "recording";
+        case AVRecorderLiteState::COMPLETED:
+            return "completed";
+        case AVRecorderLiteState::ERROR:
+        default:
+            return "error";
+    }
+}
+
+int32_t ToInternalMs(const JSIValue value)
+{
+    if (!JSI::ValueIsNumber(value)) {
+        return 0;
+    }
+    int32_t ms = static_cast<int32_t>(JSI::ValueToNumber(value));
+    return (ms < 0) ? 0 : ms;
+}
+
+OutputFormatType ToOutputFormat(const char *fileType)
+{
+    if (fileType == nullptr) {
+        return OHOS::Media::FORMAT_DEFAULT;
+    }
+    if (std::strcmp(fileType, "mp3") == 0) {
+        return OHOS::Media::FORMAT_MP3;
+    }
+    return OHOS::Media::FORMAT_DEFAULT;
+}
+
+struct JsRecorderCallbacks {
+    JSIValue stateCb = nullptr;
+    JSIValue errorCb = nullptr;
+};
+
+struct RecorderCbRegistry {
+    std::mutex mtx;
+    std::map<int32_t, JsRecorderCallbacks> cbs;
+};
+
+RecorderCbRegistry& GetRecorderCbRegistry()
+{
+    static RecorderCbRegistry instance;
+    return instance;
+}
+
+struct RecorderStateEvt {
+    int32_t instanceId;
+    int32_t state;
+};
+
+struct RecorderErrorEvt {
+    int32_t instanceId;
+    int32_t errorType;
+    int32_t code;
+    char *message;
+};
+
+void DispatchRecorderStateInJsTask(void *data, int8_t statusCode)
+{
+    (void)statusCode;
+    RecorderStateEvt *evt = static_cast<RecorderStateEvt *>(data);
+    const int32_t instanceId = evt->instanceId;
+    const int32_t state = evt->state;
+    free(evt);
+
+    JSIValue cb = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(GetRecorderCbRegistry().mtx);
+        auto it = GetRecorderCbRegistry().cbs.find(instanceId);
+        if (it != GetRecorderCbRegistry().cbs.end()) {
+            cb = it->second.stateCb;
+        }
+    }
+    if (cb == nullptr) {
+        return;
+    }
+    JSIValue arg = JSI::CreateString(RecorderStateToString(static_cast<AVRecorderLiteState>(state)));
+    const JSIValue argv[ARGC_ONE] = { arg };
+    JSIValue thisVal = JSI::CreateUndefined();
+    JSI::CallFunction(cb, thisVal, argv, ARGC_ONE);
+    JSI::ReleaseValue(thisVal);
+    JSI::ReleaseValue(arg);
+}
+
+void DispatchRecorderErrorInJsTask(void *data, int8_t statusCode)
+{
+    (void)statusCode;
+    RecorderErrorEvt *evt = static_cast<RecorderErrorEvt *>(data);
+    const int32_t instanceId = evt->instanceId;
+    const int32_t errorType = evt->errorType;
+    const int32_t code = evt->code;
+    char *message = evt->message;
+    free(evt);
+
+    JSIValue cb = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(GetRecorderCbRegistry().mtx);
+        auto it = GetRecorderCbRegistry().cbs.find(instanceId);
+        if (it != GetRecorderCbRegistry().cbs.end()) {
+            cb = it->second.stateCb;
+        }
+    }
+    if (cb == nullptr) {
+        free(message);
+        return;
+    }
+    const int32_t jsCode = static_cast<int32_t>(OHOS::Media::ToRecorderSlimErrorCode(code));
+    JSIValue err = JSI::CreateObject();
+    JSI::SetNumberProperty(err, "errorType", static_cast<double>(errorType));
+    JSI::SetNumberProperty(err, "code", static_cast<double>(jsCode));
+    JSI::SetNumberProperty(err, "message", message == nullptr ? "" : message);
+    free(message);
+    const JSIValue argv[ARGC_ONE] = { err };
+    JSIValue thisVal = JSI::CreateUndefined();
+    JSI::CallFunction(cb, thisVal, argv, ARGC_ONE);
+    JSI::ReleaseValue(thisVal);
+    JSI::ReleaseValue(err);
+}
+
+bool PostRecorderStateEvent(int32_t instanceId, int32_t state)
+{
+    RecorderStateEvt *evt = static_cast<RecorderStateEvt *>(mallloc(sizeof(RecorderStateEvt)));
+    if (evt == nullptr) {
+        return false;
+    }
+    evt->instanceId = instanceId;
+    evt->state = state;
+    if (JsAsyncWork::DispatchAsyncWork(DispatchRecorderStateInJsTask, evt)) {
+        return true;
+    }
+    free(evt);
+    return false;
+}
+
+bool PostRecorderErrorEvent(int32_t instanceId, int32_t errorType, int32_t code, const char *message)
+{
+    const size_t msgLen = (message == nullptr) ? 0 : strlen(message);
+    RecorderErrorEvt *evt = static_cast<RecorderErrorEvt *>(mallloc(sizeof(RecorderErrorEvt)));
+    if (evt == nullptr) {
+        return false;
+    }
+    evt->instanceId = instanceId;
+    evt->errorType = errorType;
+    evt->code = code;
+    evt->message = nullptr;
+    if (msgLen > 0) {
+        evt->message = static_cast<char *>(mallloc(msgLen + 1));
+        if (evt->message == nullptr) {
+            free(evt);
+            return false;
+        }
+        if (memcpy_s(evt->message, msgLen + 1, message, msgLen) != EOK) {
+            free(evt);
+            return false;
+        }
+        evt->message[msgLen] = '\0';
+    }
+    if (JsAsyncWork::DispatchAsyncWork(DispatchRecorderErrorInJsTask, evt)) {
+        return true;
+    }
+    free(evt->message);
+    free(evt);
+    return false;
+}
+
+void DispatchRecorderState(int32_t instanceId, const AVRecordingInfo &info)
+{
+    if (!PostRecorderStateEvent(instanceId, static_cast<int32_t>(info.state))) {
+        MEDIA_LOGE("[MDK-0622] post state event fail id=%d state=%d", instanceId, static_cast<int32_t>(info.state));
+    }
+}
+
+void DispatchRecorderError(int32_t instanceId, int32_t errorType, int32_t code, const std::string &message)
+{
+    if (!PostRecorderErrorEvent(instanceId, errorType, code, message.c_str())) {
+        MEDIA_LOGE("[MDK-0623] post error event fail id=%d code=%d", instanceId, code);
+    }
+}
+
+void StoreRecorderCallback(int32_t instanceId, bool isState, const JSIValue cb)
+{
+    RecorderCbRegistry &registry = GetRecorderCbRegistry();
+    std::lock_guard<std::mutex> lock(registry.mtx);
+    JsRecorderCallbacks &entry = registry.cbs[instanceId];
+    JSIValue &slot = isState ? entry.stateCb : entry.errorCb;
+    if (slot != nullptr) {
+        JSI::ReleaseValue(slot);
+    }
+    slot = JSI::AcquireValue(cb);
+}
+
+void ClearRecorderCallback(int32_t instanceId, bool isState)
+{
+    RecorderCbRegistry &registry = GetRecorderCbRegistry();
+    std::lock_guard<std::mutex> lock(registry.mtx);
+    auto it = registry.cbs.find[instanceId];
+    if (it == registry.cbs.end()) {
+        return;
+    }
+    JSIValue &slot = isState ? it->second.stateCb : it->second.errorCb;
+    if (slot != nullptr) {
+        JSI::ReleaseValue(slot);
+        slot = nullptr;
+    }
+    if (it->second.stateCb == nullptr && it->second.errorCb == nullptr) {
+        GetRecorderCbRegistry().cbs.erase(it);
+    }
+}
+
+void ClearAllRecorderCallbacks(int32_t instanceId)
+{
+    ClearRecorderCallback(instanceId, true);
+    ClearRecorderCallback(instanceId, false);
+}
+
+void EnsureRecorderCallback(int32_t instanceId)
+{
+    auto cb std::make_shared<RecorderCallback>();
+    cb->onStateChange = [instanceId](const AVRecordingInfo &info) {
+        DispatchRecorderState(instanceId, info);
+    };
+    cb->onError = [instanceId](int32_t errorType, int32_t code, const std::string &message) {
+        DispatchRecorderError(instanceId, errorType, code, message);
+    };
+    int32_t ret = MediaServiceClient::GetInstance().SetRecorderCallback(instanceId, cb);
+    (void)ret;
+}
+
+void ReportRecorderError(int32_t instanceId, int32_t ret, const char *message)
+{
+    if (ret == MSERR_OK) {
+        return;
+    }
+    MEDIA_LOGE("[MDK-0621] recorder op fail id=%d ret=%d", instanceId, ret);
+    DispatchRecorderError(instanceId, OHOS::Media::RECORDER_ERROR_UNKNOWN, ret, message == nullptr ? "" : message);
+}
+
+void SetFunctionProperty(JSIValue object, const char *name, JSIFunctionHandler handler)
+{
+    JSIValue fn = JSI::CreateFunction(handler);
+    JSI::SetNamedProperty(object, name, fn);
+    JSI::ReleaseValue(fn);
+}
+
+JSIValue CreateRecorderObject(int32_t instanceId)
+{
+    JSIValue object = JSI::CreateObject();
+    JSI::SetNumberProperty(object, HIDDEN_INSTANCE_ID, static_cast<double>(instanceId));
+    SetFunctionProperty(object, "setAudioProfile", MediaModule::RecorderSetAudioProfile);
+    SetFunctionProperty(object, "setMediaInfo", MediaModule::RecorderSetMediaInfo);
+    SetFunctionProperty(object, "setFileOutputProfile", MediaModule::RecorderSetFileOutputProfile);
+    SetFunctionProperty(object, "prepare", MediaModule::RecorderPrepare);
+    SetFunctionProperty(object, "start", MediaModule::RecorderStart);
+    SetFunctionProperty(object, "stop", MediaModule::RecorderStop);
+    SetFunctionProperty(object, "reset", MediaModule::RecorderReset);
+    SetFunctionProperty(object, "release", MediaModule::RecorderRelease);
+    SetFunctionProperty(object, "getRecordingInfo", MediaModule::RecorderGetRecordingInfo);
+    SetFunctionProperty(object, "onStateChange", MediaModule::RecorderOnStateChange);
+    SetFunctionProperty(object, "offStateChange", MediaModule::RecorderOffStateChange);
+    SetFunctionProperty(object, "onError", MediaModule::RecorderOnError);
+    SetFunctionProperty(object, "offError", MediaModule::RecorderOffError);
+    return object;
+}
+
+JSIValue CreateRecordingInfoObject(const AVRecordingInfo &info, const std::string &ownerUid)
+{
+    JSIValue object = JSI::CreateObject();
+    JSI::SetStringProperty(object, "ownerUID", ownerUid.c_str());
+    JSI::SetStringProperty(object, "name", info.name.c_str());
+    JSI::SetStringProperty(object, "path", info.path.c_str());
+    JSI::SetStringProperty(object, OPT_STATE, RecorderStateToString(info.state));
+    JSI::SetNumberProperty(object, "recordingTime", static_cast<double>(info.recordingTime));
+    JSI::SetNumberProperty(object, OPT_MAX_DURATION, static_cast<double>(info.maxDurationMs));
+    JSI::SetNumberProperty(object, OPT_FRAGMENT_INTERVAL, static_cast<double>(info.fragmentIntervalMs));
+    return object;
 }
 
 // Module-level media source table: createAVMediaSource assigns an id, later APIs refer to it.
@@ -381,8 +711,285 @@ JSIValue MediaModule::CreateAVPlayer(const JSIValue thisVal, const JSIValue *arg
 
 JSIValue MediaModule::CreateAVRecorder(const JSIValue thisVal, const JSIValue *args, uint8_t argsNum)
 {
-    const JSIValue options = (argsNum > 0) ? args[0] : JSI::CreateUndefined();
-    CreateInstance(InstanceType::AV_RECORDER, options, thisVal);
+    const JSIValue arg0 = (argsNum > 0) ? args[0] : JSI::CreateUndefined();
+    if (JSI::ValueIsFunction(arg0)) {
+        int32_t instanceId = 0;
+        int32_t ret = MediaServiceClient::GetInstance().CreateInstance(InstanceType::AV_RECORDER, instanceId);
+        MEDIA_LOGI("[MDK-0622] JS createAVRecorder(object) ret=%d id=%d", ret, instanceId);
+        JSIValue recorder = (ret == MSERR_OK) ? CreateRecorderObject(instanceId) : JSI::CreateUndefined();
+        const JSIValue argv[ARGC_ONE] = { recorder };
+        JSI::CallFunction(arg0, thisVal, argv, ARGC_ONE);
+        JSI::ReleaseValue(recorder);
+        if (argsNum == 0) {
+            JSI::ReleaseValue(arg0);
+        }
+        return JSI::CreateUndefined();
+    }
+    CreateInstance(InstanceType::AV_RECORDER, arg0, thisVal);
+    if (argsNum == 0) {
+        JSI::ReleaseValue(arg0);
+    }
+    return JSI::CreateUndefined();
+}
+
+JSIValue MediaModule::GetActiveAVRecorder(const JSIValue thisVal, const JSIValue *args, uint8_t argsNum)
+{
+    const JSIValue callback = (argsNum > 0) ? args[0] : JSI::CreateUndefined();
+    std::vector<AVRecordingInfo> infos;
+    int32_t ret = MediaServiceClient::GetInstance().QueryAllRecorderLite(infos);
+    MEDIA_LOGI("[MDK-0623] JS getActiveAVRecorder ret=%d count=%d", ret, static_cast<int32_t>(infos.size()));
+    JSIValue array = JSI::CreateArray(static_cast<uint32_t>(infos.size()));
+    for (uint32_t i = 0; i < infos.size(); ++i) {
+        JSIValue recorder = CreateRecorderObject(infos[i].instanceId);
+        JSI::SetPropertyByIndex(array, i, recorder);
+        JSI::ReleaseValue(recorder);
+    }
+    if (JSI::ValueIsFunction(callback)) {
+        const JSIValue argv[ARGC_ONE] = { array };
+        JSI::CallFunction(callback, thisVal, argv, ARGC_ONE);
+    }
+    JSI::ReleaseValue(array);
+    if (argsNum == 0) {
+        JSI::ReleaseValue(callback);
+    }
+    return JSI::CreateUndefined();
+}
+
+JSIValue MediaModule::RecorderSetAudioProfile(const JSIValue thisVal, const JSIValue *args, uint8_t argsNum)
+{
+    const int32_t instanceId = GetThisInstanceId(thisVal);
+    const int32_t type = GetIntArg(args, argsNum, 0);
+    MEDIA_JS_LOG("setAudioProfile enter id=%d type=%d hasProfile=%d", instanceId, type,
+        ((argsNum > 1) && JSI::ValueIsObject(args[1])) ? 1 : 0);
+    if ((argsNum > 1) && JSI::ValueIsObject(args[1])) {
+        const JSIValue profile = args[1];
+        JSIValue codec = JSI::GetNamedProperty(profile, "codecProtocol");
+        JSIValue bitRate = JSI::GetNamedProperty(profile, "codecBitrate");
+        JSIValue sampleRate = JSI::GetNamedProperty(profile, "sampleRate");
+        JSIValue channels = JSI::GetNamedProperty(profile, "channels");
+        bool valid = true;
+        if (JSI::ValueIsString(codec)) {
+            char *codecStr = JSI::ValueToString(codec);
+            if (codecStr == nullptr || std::strcmp(codecStr, "audio/mpeg") != 0) {
+                valid = false;
+            }
+            if (codecStr != nullptr) {
+                JSI::ReleaseString(codecStr);
+            }
+        }
+        valid = valid && (!JSI::ValueIsNumber(bitRate) || JSI::ValueToNumber(bitRate) > 0) &&
+            (!JSI::ValueIsNumber(sampleRate) || JSI::ValueToNumber(sampleRate) == 16000) &&
+            (!JSI::ValueIsNumber(channels) || JSI::ValueToNumber(channels) == 1);
+        JSI::ReleaseValueList(codec, bitRate, sampleRate, channels);
+        if (!valid) {
+            ReportRecorderError(instanceId, MSERR_INVALID_VAL, "invalid audio profile");
+            return JSI::CreateUndefined();
+        }
+    }
+    int32_t ret = MediaServiceClient::GetInstance().SetAudioProfile(instanceId,
+        static_cast<AudioCaptureSourceType>(type));
+    ReportRecorderError(instanceId, ret, "setAudioProfile failed");
+    return JSI::CreateUndefined();
+}
+
+static bool ParseMetadataItem(const JSIValue element, AVMetadataItem &item)
+{
+    JSIValue keyValue = JSI::GetNamedProperty(element, OPT_KEY);
+    JSIValue itemValue = JSI::GetNamedProperty(element, OPT_VALUE);
+    if (JSI::ValueIsString(keyValue)) {
+        char *key = JSI::ValueToString(keyValue);
+        if (key != nullptr) {
+            item.keyName = key;
+            JSI::ReleaseString(key);
+        }
+    }
+    if (JSI::ValueIsString(itemValue)) {
+        char *value = JSI::ValueToString(itemValue);
+        if (value != nullptr) {
+            item.strValue = value;
+            item.isString = true;
+            JSI::ReleaseString(value);
+        }
+    } else if (JSI::ValueIsNumber(itemValue)) {
+        item.intValue = static_cast<int32_t>(JSI::ValueToNumber(itemValue));
+    }
+    JSI::ReleaseValue(keyValue);
+    JSI::ReleaseValue(itemValue);
+    return !item.keyName.empty();
+}
+
+static void ParseMetadataArray(const JSIValue array, std::vector<AVMetadataItem> &items)
+{
+    uint32_t length = JSI::GetArrayLength(array);
+    items.reserve(length);
+    for (uint32_t i = 0; i < length; ++i) {
+        JSIValue element = JSI::GetPropertyByIndex(array, i);
+        if (JSI::ValueIsObject(element)) {
+            AVMetadataItem item;
+            if (ParseMetadataItem(element, item)) {
+                items.push_back(item);
+            }
+        }
+        JSI::ReleaseValue(element);
+    }
+}
+
+JSIValue MediaModule::RecorderSetMediaInfo(const JSIValue thisVal, const JSIValue *args, uint8_t argsNum)
+{
+    const int32_t instanceId = GetThisInstanceId(thisVal);
+    std::vector<AVMetadataItem> items;
+    if ((argsNum > 0) && JSI::ValueIsArray(args[0])) {
+        ParseMetadataArray(args[0], items);
+    }
+    int32_t ret = MediaServiceClient::GetInstance().SetMediaInfo(instanceId, items);
+    ReportRecorderError(instanceId, ret, "setMediaInfo failed");
+    return JSI::CreateUndefined();
+}
+
+JSIValue MediaModule::RecorderSetFileOutputProfile(const JSIValue thisVal, const JSIValue *args, uint8_t argsNum)
+{
+    const int32_t instanceId = GetThisInstanceId(thisVal);
+    if ((argsNum < 1) || !JSI::ValueIsObject(args[0])) {
+        ReportRecorderError(instanceId, MSERR_INVALID_VAL, "invalid file output profile");
+        return JSI::CreateUndefined();
+    }
+    const JSIValue profile = args[0];
+    AVFileOutputProfile outputProfile;
+    JSIValue pathValue = JSI::GetNamedProperty(profile, OPT_PATH);
+    if (JSI::ValueIsString(pathValue)) {
+        char *path = JSI::ValueToString(pathValue);
+        if (path != nullptr) {
+            outputProfile.outputPath = path;
+            JSI::ReleaseString(path);
+        }
+    }
+    JSIValue fileTypeValue = JSI::GetNamedProperty(profile, OPT_FILE_TYPE);
+    if (JSI::ValueIsString(fileTypeValue)) {
+        char *fileType = JSI::ValueToString(fileTypeValue);
+        outputProfile.outputFormat = ToOutputFormat(fileType);
+        if (fileType != nullptr) {
+            JSI::ReleaseString(fileType);
+        }
+    }
+    JSIValue maxDuration = JSI::GetNamedProperty(profile, OPT_MAX_DURATION);
+    JSIValue fragmentInterval = JSI::GetNamedProperty(profile, OPT_FRAGMENT_INTERVAL);
+    outputProfile.maxDurationMs = ToInternalMs(maxDuration);
+    outputProfile.segmentIntervalMs = ToInternalMs(fragmentInterval);
+    JSI::ReleaseValueList(pathValue, fileTypeValue, maxDuration, fragmentInterval);
+    if (outputProfile.outputPath.empty() || outputProfile.outputFormat == OHOS::Media::FORMAT_DEFAULT) {
+        ReportRecorderError(instanceId, MSERR_INVALID_VAL, "invalid file output profile");
+        return JSI::CreateUndefined();
+    }
+    int32_t ret = MediaServiceClient::GetInstance().setFileOutputProfile(instanceId, outputProfile);
+    ReportRecorderError(instanceId, ret, "setFileOutputProfile failed");
+    return JSI::CreateUndefined();
+}
+
+JSIValue MediaModule::RecorderPrepare(const JSIValue thisVal, const JSIValue *args, uint8_t argsNum)
+{
+    (void)args;
+    (void)argsNum;
+    const int32_t instanceId = GetThisInstanceId(thisVal);
+    int32_t ret = MediaServiceClient::GetInstance().PrepareRecorder(instanceId);
+    ReportRecorderError(instanceId, ret, "prepare failed");
+    return JSI::CreateUndefined();
+}
+
+JSIValue MediaModule::RecorderStart(const JSIValue thisVal, const JSIValue *args, uint8_t argsNum)
+{
+    (void)args;
+    (void)argsNum;
+    const int32_t instanceId = GetThisInstanceId(thisVal);
+    int32_t ret = MediaServiceClient::GetInstance().StartRecorder(instanceId);
+    ReportRecorderError(instanceId, ret, "start failed");
+    return JSI::CreateUndefined();
+}
+
+JSIValue MediaModule::RecorderStop(const JSIValue thisVal, const JSIValue *args, uint8_t argsNum)
+{
+    (void)args;
+    (void)argsNum;
+    const int32_t instanceId = GetThisInstanceId(thisVal);
+    int32_t ret = MediaServiceClient::GetInstance().StopRecorder(instanceId);
+    ReportRecorderError(instanceId, ret, "stop failed");
+    return JSI::CreateUndefined();
+}
+
+JSIValue MediaModule::RecorderReset(const JSIValue thisVal, const JSIValue *args, uint8_t argsNum)
+{
+    (void)args;
+    (void)argsNum;
+    const int32_t instanceId = GetThisInstanceId(thisVal);
+    int32_t ret = MediaServiceClient::GetInstance().ResetRecorder(instanceId);
+    ReportRecorderError(instanceId, ret, "reset failed");
+    return JSI::CreateUndefined();
+}
+
+JSIValue MediaModule::RecorderRelease(const JSIValue thisVal, const JSIValue *args, uint8_t argsNum)
+{
+    (void)args;
+    (void)argsNum;
+    const int32_t instanceId = GetThisInstanceId(thisVal);
+    int32_t ret = MediaServiceClient::GetInstance().ReleaseInstance(instanceId);
+    ClearAllRecorderCallbacks(instanceId);
+    ReportRecorderError(instanceId, ret, "release failed");
+    return JSI::CreateUndefined();
+}
+
+JSIValue MediaModule::RecorderGetRecordingInfo(const JSIValue thisVal, const JSIValue *args, uint8_t argsNum)
+{
+    (void)args;
+    (void)argsNum;
+    const int32_t instanceId = GetThisInstanceId(thisVal);
+    AVRecordingInfo info;
+    int32_t ret = MediaServiceClient::GetInstance().QueryRecordingInfo(instanceId, info);
+    if (ret != MSERR_OK) {
+        ReportRecorderError(instanceId, ret, "getRecordingInfo failed");
+        return JSI::CreateUndefined();
+    }
+    std::string ownerUid;
+    InstanceInfo instInfo;
+    if (MediaServiceClient::GetInstance().QueryInstance(instanceId, instInfo) == MSERR_OK) {
+        ownerUid = instInfo.ownerUid;
+    }
+    return CreateRecordingInfoObject(info, ownerUid);
+}
+
+JSIValue MediaModule::RecorderOnStateChange(const JSIValue thisVal, const JSIValue *args, uint8_t argsNum)
+{
+    const int32_t instanceId = GetThisInstanceId(thisVal);
+    if ((argsNum > 0) && JSI::ValueIsFunction(args[0])) {
+        StoreRecorderCallback(instanceId, true, args[0]);
+        EnsureRecorderCallback(instanceId);
+    }
+    return JSI::CreateUndefined();
+}
+
+JSIValue MediaModule::RecorderOffStateChange(const JSIValue thisVal, const JSIValue *args, uint8_t argsNum)
+{
+    (void)args;
+    (void)argsNum;
+    const int32_t offId = GetThisInstanceId(thisVal);
+    ClearRecorderCallback(offId, true);
+    return JSI::CreateUndefined();
+}
+
+JSIValue MediaModule::RecorderOnError(const JSIValue thisVal, const JSIValue *args, uint8_t argsNum)
+{
+    const int32_t instanceId = GetThisInstanceId(thisVal);
+    if ((argsNum > 0) && JSI::ValueIsFunction(args[0])) {
+        StoreRecorderCallback(instanceId, false, args[0]);
+        EnsureRecorderCallback(instanceId);
+    }
+    return JSI::CreateUndefined();
+}
+
+JSIValue MediaModule::RecorderOffError(const JSIValue thisVal, const JSIValue *args, uint8_t argsNum)
+{
+    (void)args;
+    (void)argsNum;
+    const int32_t offId = GetThisInstanceId(thisVal);
+    ClearRecorderCallback(offId, false);
     return JSI::CreateUndefined();
 }
 
@@ -543,7 +1150,8 @@ static void ReplyExtractorWithThumbnail(const JSIValue options, const JSIValue t
     if (thumbRet != MSERR_OK) {
         (void)MediaServiceClient::GetInstance().ReleaseInstance(instanceId);
     }
-    NotifyCallbacks(options, thisVal, result);
+
+    NotifyCallbacks(options, thisVal, result, thumbRet == MSERR_OK);
     JSI::ReleaseValue(result);
 }
 
@@ -587,23 +1195,49 @@ JSIValue MediaModule::CreateAVExtractor(const JSIValue thisVal, const JSIValue *
     return JSI::CreateUndefined();
 }
 
+int32_t GetInstanceIdFromOptions(const JSIValue options)
+{
+    if (JSI::ValueIsUndefined(options)) {
+        return 0;
+    }
+    return static_cast<int32_t>(JSI::GetNumberProperty(options, OPT_INSTANCE_ID));
+}
+
 JSIValue MediaModule::Release(const JSIValue thisVal, const JSIValue *args, uint8_t argsNum)
 {
-    const int32_t instanceId = GetIntArg(args, argsNum, 0);
-    const JSIValue options = (argsNum > 1) ? args[1] : JSI::CreateUndefined();
-    MEDIA_LOGI("[MDK-0606] JS release enter, id=%d", instanceId);
+    const JSIValue options = (argsNum > 0) ? args[0] : JSI::CreateUndefined();
+    int32_t instanceId = GetInstanceIdFromOptions(options);
+    MEDIA_LOGI("[MDK-0606] JS release instance=%d", instanceId);
     int32_t ret = MediaServiceClient::GetInstance().ReleaseInstance(instanceId);
-    MEDIA_LOGI("[MDK-0607] JS release done, id=%d ret=%d", instanceId, ret);
-    ReplyResult(options, thisVal, ret, instanceId);
+    ReplyRet(options, thisVal, ret);
+    return JSI::CreateUndefined();
+}
+
+JSIValue MediaModule::Stop(const JSIValue thisVal, const JSIValue *args, uint8_t argsNum)
+{
+    const JSIValue options = (argsNum > 0) ? args[0] : JSI::CreateUndefined();
+    int32_t instanceId = GetInstanceIdFromOptions(options);
+    MEDIA_LOGI("[MDK-0609] JS stop instance=%d", instanceId);
+    int32_t ret = MediaServiceClient::GetInstance().StopRecorder(instanceId);
+    ReplyRet(options, thisVal, ret);
+    return JSI::CreateUndefined();
+}
+
+JSIValue MediaModule::Reset(const JSIValue thisVal, const JSIValue *args, uint8_t argsNum)
+{
+    const JSIValue options = (argsNum > 0) ? args[0] : JSI::CreateUndefined();
+    int32_t instanceId = GetInstanceIdFromOptions(options);
+    MEDIA_LOGI("[MDK-060a] JS reset instance=%d", instanceId);
+    int32_t ret = MediaServiceClient::GetInstance().ResetRecorder(instanceId);
+    ReplyRet(options, thisVal, ret);
     return JSI::CreateUndefined();
 }
 
 JSIValue MediaModule::Query(const JSIValue thisVal, const JSIValue *args, uint8_t argsNum)
 {
-    const int32_t instanceId = GetIntArg(args, argsNum, 0);
-    const JSIValue options = (argsNum > 1) ? args[1] : JSI::CreateUndefined();
+    const JSIValue options = (argsNum > 0) ? args[0] : JSI::CreateUndefined();
+    int32_t instanceId = GetInstanceIdFromOptions(options);
     InstanceInfo info;
-    MEDIA_LOGI("[MDK-0608] JS query enter, id=%d", instanceId);
     int32_t ret = MediaServiceClient::GetInstance().QueryInstance(instanceId, info);
     MEDIA_LOGI("[MDK-0609] JS query done, id=%d ret=%d type=%d state=%d",
                instanceId, ret, static_cast<int32_t>(info.type), info.state);
@@ -612,10 +1246,10 @@ JSIValue MediaModule::Query(const JSIValue thisVal, const JSIValue *args, uint8_
     JSI::SetNumberProperty(result, OPT_RET, static_cast<double>(ret));
     if (ret == MSERR_OK) {
         JSI::SetNumberProperty(result, OPT_INSTANCE_ID, static_cast<double>(info.instanceId));
-        JSI::SetNumberProperty(result, OPT_TYPE, static_cast<double>(info.type));
-        JSI::SetNumberProperty(result, OPT_STATE, static_cast<double>(info.state));
+        JSI::SetNumberProperty(result, "state", static_cast<double>(info.state));
+        JSI::SetNumberProperty(result, "isBackground", info.isBackground ? 1 : 0));
     }
-    NotifyCallbacks(options, thisVal, result);
+    NotifyCallbacks(options, thisVal, result, ret == MSERR_OK);
     JSI::ReleaseValue(result);
     return JSI::CreateUndefined();
 }
@@ -624,38 +1258,38 @@ JSIValue MediaModule::QueryAll(const JSIValue thisVal, const JSIValue *args, uin
 {
     const JSIValue options = (argsNum > 0) ? args[0] : JSI::CreateUndefined();
     std::vector<InstanceInfo> infos;
-    MEDIA_LOGI("[MDK-0610] JS queryAll enter, argsNum=%d", static_cast<int32_t>(argsNum));
     int32_t ret = MediaServiceClient::GetInstance().QueryAllInstances(infos);
     MEDIA_LOGI("[MDK-0611] JS queryAll done, ret=%d count=%d", ret, static_cast<int32_t>(infos.size()));
 
     JSIValue result = JSI::CreateObject();
     JSI::SetNumberProperty(result, OPT_RET, static_cast<double>(ret));
     if (ret == MSERR_OK) {
-        JSIValue array = JSI::CreateArray(static_cast<uint32_t>(infos.size()));
-        for (size_t i = 0; i < infos.size(); i++) {
-            JSIValue item = JSI::CreateObject();
-            JSI::SetNumberProperty(item, OPT_INSTANCE_ID, static_cast<double>(infos[i].instanceId));
-            JSI::SetNumberProperty(item, OPT_TYPE, static_cast<double>(infos[i].type));
-            JSI::SetNumberProperty(item, OPT_STATE, static_cast<double>(infos[i].state));
-            JSI::SetPropertyByIndex(array, static_cast<uint32_t>(i), item);
-            JSI::ReleaseValue(item);
+        JSI::SetNumberProperty(result, "count", static_cast<double>(infos.size()));
+        std::string ids;
+        for (const auto& info : infos) {
+            if (!ids.empty()) {
+                ids.append(",");
+            }
+            ids.append(std::to_string(info.instanceId));
         }
-        JSI::SetNamedProperty(result, "instances", array);
-        JSI::ReleaseValue(array);
+        JSI::SetStringProperty(result, "instanceIds", ids.c_str());
     }
-    NotifyCallbacks(options, thisVal, result);
+    NotifyCallbacks(options, thisVal, result, ret == MSERR_OK);
     JSI::ReleaseValue(result);
     return JSI::CreateUndefined();
 }
 
 void InitMediaModule(JSIValue exports)
 {
-    MEDIA_LOGI("[MDK-0600] JS InitMediaModule enter, register ohos.media");
+    MEDIA_LOGI("[MDK-0600] InitMediaModule enter");
     JSI::SetModuleAPI(exports, "bootstrap", MediaModule::Bootstrap);
     JSI::SetModuleAPI(exports, "createAVPlayer", MediaModule::CreateAVPlayer);
     JSI::SetModuleAPI(exports, "createAVRecorder", MediaModule::CreateAVRecorder);
+    JSI::SetModuleAPI(exports, "getActiveAVRecorder", MediaModule::GetActiveAVRecorder);
     JSI::SetModuleAPI(exports, "createAVExtractor", MediaModule::CreateAVExtractor);
     JSI::SetModuleAPI(exports, "release", MediaModule::Release);
+    JSI::SetModuleAPI(exports, "stop", MediaModule::Stop);
+    JSI::SetModuleAPI(exports, "reset", MediaModule::Reset);
     JSI::SetModuleAPI(exports, "query", MediaModule::Query);
     JSI::SetModuleAPI(exports, "queryAll", MediaModule::QueryAll);
     MEDIA_LOGI("[MDK-0612] JS InitMediaModule done");
@@ -663,3 +1297,13 @@ void InitMediaModule(JSIValue exports)
 
 } // namespace ACELite
 } // namespace OHOS
+
+extern "C" int32_t JsStopRecorderLiteForSelftest(int32_t instanceId)
+{
+    return OHOS::Media::MediaServiceClient::GetInstance().StopRecorder(instanceId);
+}
+
+extern "C" int32_t JsResetRecorderLiteForSelftest(int32_t instanceId)
+{
+    return OHOS::Media::MediaServiceClient::GetInstance().ResetRecorder(instanceId);
+}
