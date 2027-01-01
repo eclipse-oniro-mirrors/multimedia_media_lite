@@ -19,6 +19,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "media_caller_tag.h"
+
 namespace OHOS {
 namespace Media {
 
@@ -34,8 +36,28 @@ enum MediaMsgId : int32_t {
     MSG_HEARTBEAT         = 7,  // Client onDestroy heartbeat
     MSG_GET_MEDIA_INFO    = 8,  // Client -> Daemon: request basic media properties
     MSG_MEDIA_INFO_RESULT = 9,  // Daemon -> Client: MediaInfo or error code response
-    MSG_EXTRACTOR_INIT    = 10, // AVExtractor Init(filePath, mode)
-    MSG_EXTRACT_THUMBNAIL = 11, // ExtractThumbnail(timePointMs)
+
+    MSG_RECORDER_SET_AUDIO_PROFILE = 10;
+    MSG_RECORDER_SET_VIDEO_PROFILE = 11;
+    MSG_RECORDER_SET_META_INFO = 12;
+    MSG_RECORDER_SET_FILE_OUTPUT = 13;
+    MSG_RECORDER_PREPAED = 14;
+    MSG_RECORDER_GET_SURFACE = 15;
+    MSG_RECORDER_START = 16;
+    MSG_RECORDER_STOP = 17;
+    MSG_RECORDER_RESET = 18;
+    MSG_RECORDER_GET_RECORDING_INFO = 19;
+    MSG_RECORDER_EVENT_NOTIFY = 20;
+
+    MSG_RECORDER_GET_RECORDING_INFO_REQ = 22;
+    MSG_RECORDER_GET_RECORDING_INFO_RSP = 23;
+
+    MSG_EXTRACTOR_INIT    = 24, // AVExtractor Init(filePath, mode)
+    MSG_EXTRACT_THUMBNAIL = 25, // ExtractThumbnail(timePointMs)
+
+    MSG_RECORDER_SET_AUDIO_SOURCE = MSG_RECORDER_SET_AUDIO_PROFILE;
+    MSG_RECORDER_SET_VIDEO_SOURCE = MSG_RECORDER_SET_VIDEO_PROFILE;
+    MSG_RECORDER_SET_FILE_FORMAT = MSG_RECORDER_SET_FILE_OUTPUT;
 };
 
 // Generic message envelope exchanged across the unified communication interface.
@@ -47,6 +69,9 @@ struct MessageParcel {
     int32_t instanceId = 0;         // target instance for control messages
     int32_t result     = 0;         // response result code (MSERR_*)
     std::vector<uint8_t> payload;
+
+    int32_t flag = 0;
+    int32_t callerTag = CALLER_UNKNOWN;
 
     MessageParcel() = default;
     MessageParcel(int32_t id, int32_t reqId) : msgId(id), requestId(reqId) {}

@@ -30,6 +30,7 @@ config("media_common_config") {
 
 # Static library preferred for lite environments.
 static_library("media_common") {
+  output_name = "media_lite_common"
   sources = [
     "bmp_dump.cpp",
     "error/media_errors.cpp",
@@ -44,7 +45,11 @@ static_library("media_common") {
     sources += [ "message/ipc_messenger.cpp" ]
   }
 
+  sources += [ "message/recorder_codec.cpp" ]
+
   public_configs = [ ":media_common_config" ]
+
+  public_deps = [ "//third_party/bounds_checking_function::libsec_static" ]
 
   defines = []
   if (media_lite_single_process) {
