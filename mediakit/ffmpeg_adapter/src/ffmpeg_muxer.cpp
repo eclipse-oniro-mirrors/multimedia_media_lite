@@ -82,6 +82,19 @@ MuxerStatus FFmpegMuxer::SetDataSink(const MuxerSink &sink)
     return MuxerStatus::STATUS_OK;
 }
 
+MuxerStatus FFmpegMuxer::SetFormat(const std::string &formatName)
+{
+    std::lock_guard<std::mutex> lock(fmtMutex_);
+    if (formatName.empty()) {
+        return MuxerStatus::ERROR_INVALID_PARAMETER;
+    }
+    if (formatContext_ != nullptr || outputFormat_ != nullptr) {
+        return MuxerStatus::ERROR_WRONG_STATE;
+    }
+    formatName_ = formatName;
+    return MuxerStatus::STATUS_OK;
+}
+
 MuxerStatus FFmpegMuxer::Release()
 {
     std::lock_guard<std::mutex> lock(fmtMutex_);
@@ -253,12 +266,8 @@ MuxerStatus FFmpegMuxer::SetParameter(const std::string &key, const std::string 
     return MuxerStatus::STATUS_OK;
 }
 
-MuxerStatus FFmpegMuxer::ApplyTrackParameters(uint32_t trackId, const TrackParams &params)
+static void ResetCodecParameters(AVStream *stream, const TrackParams &params)
 {
-    auto stream = formatContext_->streams[trackId];
-    if (stream == nullptr) {
-        return MuxerStatus::ERROR_INVALID_PARAMETER;
-    }
     AVCodecParameters *par = stream->codecpar;
     av_freep(&par->extradata);
     *par = AVCodecParameters {};
@@ -268,43 +277,49 @@ MuxerStatus FFmpegMuxer::ApplyTrackParameters(uint32_t trackId, const TrackParam
     par->format = -1;
     par->profile = FF_PROFILE_UNKNOWN;
     par->level = FF_LEVEL_UNKNOWN;
-    stream->time_base = AVRational { params.timeBaseNum, params.timeBaseDen };
 
+    par->color_primaries = AVCOL_PRI_UNSPECIIED;
+    par->color_trc = AVCOL_TRC_UNSPECIIED;
+    par->color_space = AVCOL_SPC_UNSPECIIED;
+    par->color_range = AVCOL_RANGE_UNSPECIIED;
+    par->chroma_location = AVCHROMA_LOC_UNSPECIIED;
+    stream->time_base = AVRational { params.timeBaseNum, params.timeBaseDen };
+}
+
+
+static MuxerStates ApplyTrackTypeParameters(AVCodecParameters *par, const TrackParams &params)
+{
     if (params.type == TrackType::AUDIO) {
         if (params.sampleRate <= 0 || params.channels <= 0) {
             return MuxerStatus::ERROR_INVALID_PARAMETER;
         }
-        par->codec_type = AVMEDIA_TYPE_AUDIO;
-        par->sample_rate = params.sampleRate;
-        par->format = params.sampleFormat;
-        par->frame_size = params.frameSize;
-        if (params.channelLayout != 0) {
-            (void)av_channel_layout_from_mask(&par->ch_layout, params.channelLayout);
-        } else {
-            av_channel_layout_default(&par->ch_layout, params.channels);
-        }
-    } else {
-        if (params.width <= 0 || params.height <= 0) {
-            return MuxerStatus::ERROR_INVALID_PARAMETER;
-        }
-        par->codec_type = AVMEDIA_TYPE_VIDEO;
-        par->width = params.width;
-        par->height = params.height;
-        par->format = params.pixelFormat;
         par->profile = params.profile;
         par->level = params.level;
     }
+    return MuxerStatus::STATUS_OK;
 
+}
+static MuxerStates ApplyExtraData(AVCodecParameters *par, const TrackParams &params)
+{
     if (!params.extraData.empty()) {
         auto extraSize = params.extraData.size();
         par->extradata = static_cast<uint8_t *>(av_mallocz(extraSize + AV_INPUT_BUFFER_PADDING_SIZE));
-        if (par->extradata == nullptr) {
-            return MuxerStatus::ERROR_NO_MEMORY;
-        }
-        std::copy(params.extraData.begin(), params.extraData.end(), par->extradata);
-        par->extradata_size = static_cast<int>(extraSize);
     }
     return MuxerStatus::STATUS_OK;
+}
+
+MuxerStatus FFmpegMuxer::ApplyTrackParameters(uint32_t trackId, const TrackParams &params)
+{
+    auto stream = formatContext_->streams[trackId];
+    if (stream == nullptr) {
+        return MuxerStatus::ERROR_INVALID_PARAMETER;
+    }
+    ResetCodecParameters(stream, params);
+    MuxerStatus ret = ApplyTrackTypeParameters(stream->codecpar, params);
+    if (ret != MuxerStatus::STATUS_OK) {
+        return ret;
+    }
+    return ApplyExtraData(stream->codecpar, params);
 }
 
 MuxerStatus FFmpegMuxer::Prepare()
@@ -333,12 +348,18 @@ MuxerStatus FFmpegMuxer::WriteHeader()
         formatContext_ == nullptr) {
         return MuxerStatus::ERROR_WRONG_STATE;
     }
-    AVDictionary *options = nullptr;
+
     for (const auto &pair : generalParameters_) {
-        av_dict_set(&options, pair.first.c_str(), pair.second.c_str(), 0);
+        av_dict_set(&formatContext_->metadata, pair.first.c_str(),
+                    pair.second.c_str(), 0);
     }
-    int ret = avformat_write_header(formatContext_.get(), &options);
-    av_dict_free(&options);
+    AVDictionary *opts = nullptr;
+    if (formatName_ == "mp3") {
+        (void)av_dict_set(&opts, "id3v2_version", "3", 0);
+        (void)av_dict_set(&opts, "write_id3v1", "1", 0);
+    }
+    int ret = avformat_write_header(formatContext_.get(), &opts);
+    av_dict_free(&opts);
     if (ret < 0) {
         MUXER_LOGE("avformat_write_header failed: %d", ret);
         return MuxerStatus::ERROR_IO;
@@ -366,6 +387,10 @@ MuxerStatus FFmpegMuxer::WriteFrame(const TrackPacket &packet)
     cachePacket_->flags = 0;
     if (packet.keyFrame) {
         cachePacket_->flags |= AV_PKT_FLAG_KEY;
+    }
+    AVStream *stream = formatContext_->streams[packet.trackId];
+    if (stream != nullptr && stream->time_base.num > 0) {
+        av_packet_rescale_ts(cachePacket_.get(), AVRational {1, 1000000}, stream->time_base);
     }
     auto ret = av_write_frame(formatContext_.get(), cachePacket_.get());
     if (ret < 0) {

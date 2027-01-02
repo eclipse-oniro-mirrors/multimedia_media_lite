@@ -14,7 +14,14 @@
 import("//foundation/arkui/ace_engine_lite/ace_lite.gni")
 
 config("media_js_api_config") {
-  include_dirs = [ "include" ]
+  include_dirs = [
+    "include",
+    "../../../common/error",
+    "../../../common/log",
+    "../c/include/common",
+    "../c/include/recorder",
+    "//vendor/huawei/drivers/peripheral/bsp_wear/interfaces",
+  ]
 }
 
 # JS binding for the MediaKit basic framework.
@@ -26,6 +33,7 @@ static_library("media_js_api") {
   public_configs = [ ":media_js_api_config" ]
 
   public_deps = [
+    "//third_party/bounds_checking_function:libsec_static",
     "//foundation/multimedia/media_lite/mediakit/interfaces/innerkits:media_service_client",
     # bmp_dump.h / DumpSurfaceBufferToFile for thumbnail savePath verification.
     "//foundation/multimedia/media_lite/mediakit/common:media_common",
